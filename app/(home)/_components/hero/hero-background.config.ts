@@ -3,7 +3,7 @@ import { resolveHeroContrast } from "./hero-contrast";
 
 /** Matcha Cream in light mode; muted charcoal and moss greens in Deep Moss dark mode. */
 export const heroPalettes = {
-  light: ["#F8F6EC", "#E3E9D6", "#BDD5B3", "#8BB58B", "#568F68", "#295D48"],
+  light: ["#F8F6EC", "#E3E9D6", "#8BB58B", "#295D48", "#BDD5B3", "#568F68"],
   dark: ["#0E120F", "#171E18", "#232D24", "#313D30", "#45533E", "#1C2721"],
 };
 
