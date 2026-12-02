@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activeDitherPreset } from "./dither.config";
+import { orderedMaskRule } from "./dither-mask";
 import type { DitherPreset, RasterTarget } from "./dither-preset";
 import { bayerThreshold, cellNoise } from "./dither";
 import { BayerPreset } from "./presets/bayer.preset";
@@ -83,3 +84,23 @@ for (const preset of [new BayerPreset("heavy"), new LinesPreset(), new LinesPres
     for (const level of [0, 0.25, 0.5, 0.75, 1]) assert.ok(Math.abs(filledShare(preset, level) - level) < 0.12);
   });
 }
+
+test("an ordered mask rule pairs every layer with a size, repeat, and composite, and ramps tone across the tile levels", () => {
+  const tile = new BayerPreset("heavy").thresholdTile();
+  for (const levels of [4, 16]) {
+    const rule = orderedMaskRule(".target", tile, 0.4, levels);
+    /**
+     * Reads one property's value from the rule.
+     * @param property - CSS property name.
+     * @returns Its declared value.
+     */
+    const value = (property: string) => new RegExp(`${property}:([^;}]*)`).exec(rule)?.[1] ?? "";
+    const images = value("mask-image").split(/,\s*(?=url|linear-gradient)/);
+    assert.equal(images.length, levels * 2 - 1);
+    for (const property of ["mask-size", "mask-repeat", "mask-composite"]) assert.equal(value(property).split(",").length, images.length);
+    assert.match(images[0] ?? "", /#000 100\.00%/);
+    assert.match(images.at(-1) ?? "", /#000 0\.00%/);
+    const cells = images.filter((image) => image.startsWith("url")).map((image) => decodeURIComponent(image).split("h1v1h-1z").length - 1);
+    for (let index = 1; index < cells.length; index += 1) assert.ok((cells[index] ?? 0) >= (cells[index - 1] ?? 0));
+  }
+});

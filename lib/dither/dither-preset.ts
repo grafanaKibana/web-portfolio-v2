@@ -44,6 +44,21 @@ export type RasterTarget = {
   glyphFamily: string;
 };
 
+/** A repeating square threshold map that a preset's marks follow, which lets static CSS masks draw them without JavaScript. */
+export type ThresholdTile = {
+  /** Cells along each side of the tile. */
+  cells: number;
+  /** Cell size in CSS pixels. */
+  cellSize: number;
+  /**
+   * Gives one cell's threshold.
+   * @param x - Cell column within the tile.
+   * @param y - Cell row within the tile.
+   * @returns A threshold in the unit interval; the cell shows where coverage exceeds it.
+   */
+  threshold: (x: number, y: number) => number;
+};
+
 /** One dither look: shared tone, GLSL for the hero field, and a CPU rasterizer for small marks; subclasses add their own parameters. */
 export abstract class DitherPreset {
   /** Resolved tone: shared defaults with this preset's overrides. */
@@ -76,6 +91,11 @@ export abstract class DitherPreset {
 
   /** @returns A texture the shader samples as `u_presetTexture`, or null when the preset needs none. */
   texture(): Promise<TexImageSource> | null {
+    return null;
+  }
+
+  /** @returns The tile static masks can repeat for this preset's marks, or null when its marks are not a repeating threshold map. */
+  thresholdTile(): ThresholdTile | null {
     return null;
   }
 

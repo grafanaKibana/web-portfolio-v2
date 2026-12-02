@@ -89,7 +89,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <head>
         <script id="opening-splash-preflight" dangerouslySetInnerHTML={{ __html: splashPreflight }} />
       </head>
-      <body id="top" className={clsx(motionStyles.scope, "flex min-h-full flex-col")}>
+      <body id="top" className={clsx(motionStyles.scope, "flex min-h-svh flex-col")}>
         <SmoothScroll />
         <ThemeProvider>
           <OpeningSplash />

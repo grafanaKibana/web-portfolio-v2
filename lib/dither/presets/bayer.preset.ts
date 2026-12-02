@@ -1,4 +1,4 @@
-import { DitherPreset, type RasterTarget } from "../dither-preset";
+import { DitherPreset, type RasterTarget, type ThresholdTile } from "../dither-preset";
 import { bayerThreshold } from "../dither";
 
 /** Labels and palette distances of the Bayer weights. */
@@ -25,6 +25,21 @@ void mark(vec2 pixel, out float on, out vec3 low, out vec3 high) {
    */
   constructor(weight: keyof typeof weights) {
     super(`bayer-${weight}`, weights[weight].label, { depth: weights[weight].depth });
+  }
+
+  /** @returns The 8×8 Bayer matrix at this preset's cell size. */
+  override thresholdTile(): ThresholdTile {
+    return {
+      cells: 8,
+      cellSize: this.tone.cell,
+      /**
+       * Reads the Bayer threshold of one tile cell.
+       * @param x - Cell column.
+       * @param y - Cell row.
+       * @returns The cell's threshold.
+       */
+      threshold: (x: number, y: number) => bayerThreshold(x, y, 8),
+    };
   }
 
   /**

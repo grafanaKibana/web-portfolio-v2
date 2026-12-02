@@ -4,10 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { animateMini } from "motion/react";
 import { BrandMark } from "@/components/brand-mark/brand-mark";
+import { activeDitherPreset } from "@/lib/dither/dither.config";
+import { orderedMaskRule } from "@/lib/dither/dither-mask";
 import { DitheredMark } from "./dithered-mark";
 import styles from "./opening-splash.module.scss";
 
 const MINIMUM_VISIBLE_MS = 1_800;
+const ditherTile = activeDitherPreset?.thresholdTile() ?? null;
+// A static mask draws repeating marks from the first paint; other presets draw on a canvas once the page hydrates.
+const markMaskRule = ditherTile ? orderedMaskRule('[data-slot="opening-splash"] [data-dither-mask]', ditherTile) : null;
 const SHELL_READINESS_DEADLINE_MS = 3_000;
 const IMAGE_READINESS_DEADLINE_MS = 8_000;
 const REVEAL_HANDOFF_MS = 200;
@@ -336,8 +341,11 @@ export function OpeningSplash() {
       data-state={phase}
     >
       <div className={clsx(styles.mark, "relative mx-auto w-24 md:w-32")}>
-        <BrandMark className="block h-auto w-full text-foreground" />
-        <DitheredMark className="absolute inset-0 h-full w-full text-foreground" />
+        {markMaskRule ? <style dangerouslySetInnerHTML={{ __html: markMaskRule }} /> : null}
+        <div data-dither-mask={markMaskRule ? "" : undefined}>
+          <BrandMark className="block h-auto w-full text-foreground" />
+        </div>
+        {markMaskRule ? null : <DitheredMark className="absolute inset-0 h-full w-full text-foreground" />}
       </div>
     </div>
   );

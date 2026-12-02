@@ -10,8 +10,7 @@ export default function ProjectNotFound() {
     <NotFoundPage
       title="Project not found"
       description="The project you requested does not exist."
-      href="/projects"
-      linkLabel="View all projects"
+      link={{ href: "/projects", label: "View all projects" }}
     />
   );
 }
