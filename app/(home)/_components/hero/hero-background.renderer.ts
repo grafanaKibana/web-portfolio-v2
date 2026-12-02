@@ -12,8 +12,8 @@ export class HeroBackgroundRenderer {
   private frame = 0;
   private resizeObserver: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
-  private field: { source: string; image: Promise<HTMLImageElement> } | null = null;
-  private grain: Promise<HTMLImageElement> | null = null;
+  private field: { source: string; image: Promise<ImageBitmap | HTMLImageElement> } | null = null;
+  private grain: Promise<ImageBitmap | HTMLImageElement> | null = null;
 
   /**
    * Retains the route-owned canvas and its local images.
@@ -92,16 +92,17 @@ export class HeroBackgroundRenderer {
   }
 
   /**
-   * Decodes an image using the cache already warmed by the parse-time preload.
+   * Decodes an image using the cache already warmed by the parse-time preload, then keeps its pixels ready for upload.
    * @param source - Local image URL.
-   * @returns Its decoded image for texture upload.
+   * @returns A bitmap for texture upload, or the image where bitmaps are unavailable.
    */
   private async decode(source: string) {
     const image = new Image();
     image.decoding = "async";
     image.src = source;
     await image.decode();
-    return image;
+    // Uploading an image element makes WebGL decode it again on every draw; a bitmap is decoded once and uploads as a copy.
+    return createImageBitmap(image, { premultiplyAlpha: "none" }).catch(() => image);
   }
 
   /**

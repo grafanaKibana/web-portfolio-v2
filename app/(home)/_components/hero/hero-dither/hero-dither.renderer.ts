@@ -10,11 +10,16 @@ const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i
 /** Drawing-buffer density cap; denser screens and deep zoom upscale whole pixels instead of allocating ever larger buffers. */
 const MAX_SCALE = 2;
 
+/** Field width the overlay decodes to; it only ever samples the field heavily smoothed, so a quarter of the source is indistinguishable. */
+const FIELD_WIDTH = 960;
+/** Field width whose top mip level matches the smoothing the shader samples at. */
+const SMOOTHED_WIDTH = 680;
+
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 
 /** Decoded field texture with the tone span used to map brightness to ink. */
-type Field = { source: string; texture: WebGLTexture; width: number; height: number; luma: readonly [number, number] };
+type Field = { source: string; texture: WebGLTexture; width: number; height: number; bias: number; luma: readonly [number, number] };
 
 /** Local field images and palettes for both color themes. */
 export type HeroDitherInputs = {
@@ -160,7 +165,7 @@ export class HeroDitherRenderer {
         await this.loadField(gl, source, generation);
       }
       if (generation !== this.generation) return;
-      this.program(gl, preset);
+      await this.program(gl, preset);
       await this.presetTexture(gl, preset, generation);
       if (generation !== this.generation) return;
       // The preset is committed only once its program and texture exist, so the previous loop never draws it half-loaded.
@@ -197,13 +202,13 @@ export class HeroDitherRenderer {
   }
 
   /**
-   * Compiles, or reuses, the program built around a preset's marks.
+   * Compiles, or reuses, the program built around a preset's marks, letting the driver compile off the main thread where it can.
    * @param gl - Overlay context.
    * @param preset - Preset whose shader to build.
    * @returns The linked program.
    * @throws When the shader fails to compile or link.
    */
-  private program(gl: WebGL2RenderingContext, preset: DitherPreset) {
+  private async program(gl: WebGL2RenderingContext, preset: DitherPreset) {
     const cached = this.programs.get(preset.id);
     if (cached) return cached;
     const program = gl.createProgram();
@@ -217,6 +222,11 @@ export class HeroDitherRenderer {
       gl.deleteShader(shader);
     }
     gl.linkProgram(program);
+    // Asking for the link status straight away would block until compilation finishes; the extension lets frames keep painting meanwhile.
+    const parallel = gl.getExtension("KHR_parallel_shader_compile");
+    while (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+      await new Promise((resolve) => { window.requestAnimationFrame(resolve); });
+    }
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Dither shader linking failed");
     this.programs.set(preset.id, program);
     return program;
@@ -250,11 +260,17 @@ export class HeroDitherRenderer {
    * @throws When the field cannot be sampled.
    */
   private async loadField(gl: WebGL2RenderingContext, source: string, generation: number) {
-    const image = new Image();
-    image.decoding = "async";
-    image.src = source;
-    await image.decode();
-    if (generation !== this.generation || gl.isContextLost()) return;
+    // Bitmaps decode, and shrink, off the main thread; a full-size image would decode and upload synchronously.
+    const blob = await (await fetch(source)).blob();
+    const [image, small] = await Promise.all([
+      createImageBitmap(blob, { resizeWidth: FIELD_WIDTH, resizeQuality: "high" }),
+      createImageBitmap(blob, { resizeWidth: 96, resizeHeight: 63, resizeQuality: "medium" }),
+    ]);
+    if (generation !== this.generation || gl.isContextLost()) {
+      image.close();
+      small.close();
+      return;
+    }
     if (this.field) gl.deleteTexture(this.field.texture);
     const texture = this.upload(gl, 0, image);
     const sample = document.createElement("canvas");
@@ -262,7 +278,7 @@ export class HeroDitherRenderer {
     sample.height = 63;
     const context = sample.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("Field sampling unavailable");
-    context.drawImage(image, 0, 0, sample.width, sample.height);
+    context.drawImage(small, 0, 0, sample.width, sample.height);
     const data = context.getImageData(0, 0, sample.width, sample.height).data;
     this.readColors();
     const { color, opacity } = this.veil;
@@ -274,7 +290,10 @@ export class HeroDitherRenderer {
       }) as unknown as Rgb;
       lumas.push(lumaOf(pixel));
     }
-    this.field = { source, texture, width: image.naturalWidth, height: image.naturalHeight, luma: resolveLumaRange(lumas, this.colorTheme) };
+    // Browsers that ignore the resize options decode at full size, so the smoothing follows the width actually decoded.
+    this.field = { source, texture, width: image.width, height: image.height, bias: Math.max(0, Math.log2(image.width / SMOOTHED_WIDTH)), luma: resolveLumaRange(lumas, this.colorTheme) };
+    image.close();
+    small.close();
   }
 
   /**
@@ -375,6 +394,7 @@ export class HeroDitherRenderer {
     gl.uniform1f(uniform("u_veil"), this.veil.opacity);
     gl.uniform1f(uniform("u_lumaNear"), field.luma[0]);
     gl.uniform1f(uniform("u_lumaFar"), field.luma[1]);
+    gl.uniform1f(uniform("u_fieldBias"), field.bias);
     gl.uniform1i(uniform("u_thin"), tone.fade === "thin" ? 1 : 0);
     gl.uniform1f(uniform("u_patternEnd"), hero && rect.height > 0 ? Math.min(1, Math.max(0.5, (hero.bottom - rect.top) / rect.height)) : 1);
     gl.uniform1f(uniform("u_cell"), Math.max(1, Math.round(tone.cell * scale)));

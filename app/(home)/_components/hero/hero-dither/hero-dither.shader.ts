@@ -26,6 +26,7 @@ uniform vec3 u_veilColor;
 uniform float u_veil;
 uniform float u_lumaNear;
 uniform float u_lumaFar;
+uniform float u_fieldBias;
 uniform int u_thin;
 uniform float u_cell;
 uniform float u_depth;
@@ -45,10 +46,10 @@ float fadeOpacity(float position) {
 // The pattern finishes dissolving into the smooth field at the hero's end, where the next section begins.
 float patternFade(float y) { return fadeOpacity(clamp(y / u_patternEnd, 0.0, 1.0)); }
 
-// A coarser mip level smooths the field's baked grain, which would otherwise read as noise between marks.
+// A coarser mip level smooths the field's baked grain, which would otherwise read as noise between marks; the bias follows the decoded width.
 vec3 fieldAt(vec2 uv) {
   vec2 sampleUv = clamp((uv - 0.5) * u_crop + 0.5, 0.0, 1.0);
-  return mix(texture(u_field, sampleUv, 2.5).rgb, u_veilColor, u_veil);
+  return mix(texture(u_field, sampleUv, u_fieldBias).rgb, u_veilColor, u_veil);
 }
 
 vec3 rampAt(float tone) {
