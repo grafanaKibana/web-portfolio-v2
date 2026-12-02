@@ -152,10 +152,9 @@ async function waitForOpeningImages(signal: AbortSignal) {
 /**
  * Completes the pre-paint opening surface after required shell content is ready.
  *
- * @param role - YAML-authored primary role.
  * @returns The decorative splash markup until its exit completes.
  */
-export function OpeningSplash({ role }: { role: string }) {
+export function OpeningSplash() {
   const [phase, setPhase] = useState<SplashPhase>("inactive");
   const rootRef = useRef<HTMLDivElement>(null);
   const lifecycleRef = useRef<SplashLifecycle | null>(null);
@@ -337,7 +336,6 @@ export function OpeningSplash({ role }: { role: string }) {
     >
       <div className="text-center">
         <BrandMark className="mx-auto h-auto w-24 text-foreground md:w-32" />
-        <p className="m-0 mt-4 font-mono text-xs tracking-widest text-muted-foreground">{role}</p>
       </div>
     </div>
   );
