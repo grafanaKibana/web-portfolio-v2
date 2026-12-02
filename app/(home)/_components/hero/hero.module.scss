@@ -448,9 +448,24 @@ $hero-action-nest-tip-radius: 0.125rem;
   }
 }
 
-/* While a dither preset draws the field, the hero's translucent surfaces frost the marks behind them. */
+/* While the dither overlay draws the field, translucent hero surfaces frost the marks behind them, hovered buttons included. */
 @media not (prefers-reduced-transparency: reduce) {
-  .hero:has(> [data-dither-state="ready"]) :is(.availability, .jumpLink) {
-    backdrop-filter: blur(10px);
+  .hero:has(> [data-dither-state="ready"]) {
+    .availability,
+    .jumpLink:hover,
+    .primaryActions :is(a, button):hover {
+      backdrop-filter: blur(10px);
+    }
+
+    /* Wide layouts paint the jump links' hover surface on a nested-mask pseudo-element, so the frost follows that shape. */
+    @media (min-width: 48rem) {
+      .jumpLink:hover {
+        backdrop-filter: none;
+      }
+
+      .jumpLink::before {
+        backdrop-filter: blur(10px);
+      }
+    }
   }
 }

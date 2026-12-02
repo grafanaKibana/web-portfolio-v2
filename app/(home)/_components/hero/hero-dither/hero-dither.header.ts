@@ -1,5 +1,4 @@
 import { type HeaderBell, paintBellAlpha } from "./hero-dither.helpers";
-import { currentPreset, observePreset } from "./hero-dither.selection";
 
 const HEADER_SELECTOR = '[data-slot="site-header"]';
 const CONTROL_SELECTOR = "a, button";
@@ -24,7 +23,7 @@ function controlBell(header: HTMLElement, depth: number): HeaderBell | null {
   return { centerX: (left + right) / 2 - origin, top: 0, halfWidth: (right - left) / 2 * 1.6 + 24, depth: Math.max(1, depth) };
 }
 
-/** Shapes the header's graded blur into a flipped bell around its controls while a dither preset draws the hero. */
+/** Shapes the header's graded blur into a flipped bell around its controls while the dither overlay draws the hero. */
 export class HeroDitherHeader {
   private key = "";
   private url: string | null = null;
@@ -36,9 +35,9 @@ export class HeroDitherHeader {
    */
   constructor(private readonly overlay: HTMLCanvasElement) {}
 
-  /** Follows the preset, overlay readiness, and viewport size. */
+  /** Follows overlay readiness and header size. */
   start() {
-    /** Rebuilds the bell after a preset, readiness, or viewport change. */
+    /** Rebuilds the bell after a readiness or size change. */
     const sync = () => { this.sync(); };
     const readiness = new MutationObserver(sync);
     readiness.observe(this.overlay, { attributes: true, attributeFilter: ["data-dither-state"] });
@@ -46,7 +45,6 @@ export class HeroDitherHeader {
     const header = document.querySelector(HEADER_SELECTOR);
     if (header) resize.observe(header);
     this.cleanups.push(
-      observePreset(sync),
       () => { readiness.disconnect(); },
       () => { resize.disconnect(); },
     );
@@ -59,12 +57,12 @@ export class HeroDitherHeader {
     this.publish(null, "");
   }
 
-  /** Publishes the bell mask for the current header geometry, or withdraws it when no preset is drawing. */
+  /** Publishes the bell mask for the current header geometry, or withdraws it while the overlay is not drawing. */
   private sync() {
     const header = document.querySelector<HTMLElement>(HEADER_SELECTOR);
     const box = header?.getBoundingClientRect();
     // The header's blur runs from the viewport top to 60% of the header's height below it.
-    const bell = header && box && currentPreset() && this.overlay.dataset.ditherState === "ready" ? controlBell(header, box.bottom + box.height * 0.6) : null;
+    const bell = header && box && this.overlay.dataset.ditherState === "ready" ? controlBell(header, box.bottom + box.height * 0.6) : null;
     const width = box?.width ?? 0;
     const key = bell ? [width, bell.centerX, bell.halfWidth, bell.depth].join(":") : "";
     if (key === this.key) return;

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NotFoundNumerals } from "./not-found-numerals";
 
 interface NotFoundPageProps {
   title: string;
@@ -23,6 +24,7 @@ export function NotFoundPage({ title, description, href, linkLabel }: NotFoundPa
       tabIndex={-1}
       className="page-shell-gutter w-full flex-1 py-12 focus:outline-none lg:py-20"
     >
+      <NotFoundNumerals />
       <h1 className="text-4xl font-semibold tracking-tight">{title}</h1>
       <p className="mt-5 leading-7 text-content-foreground">{description}</p>
       <Link

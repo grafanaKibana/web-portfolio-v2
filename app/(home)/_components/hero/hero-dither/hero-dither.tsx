@@ -1,13 +1,11 @@
+import { activeDitherPreset } from "@/lib/dither/dither.config";
 import { HeroDitherCanvas } from "./hero-dither.canvas";
 
-/** Dither presets are previewed on Vercel preview deployments, or locally with `DITHER_PREVIEW=1`. */
-const preview = process.env.VERCEL_ENV === "preview" || process.env.DITHER_PREVIEW === "1";
-
 /**
- * Adds the dither preset preview to the hero outside production.
+ * Adds the active dither preset's overlay to the hero, or nothing while dithering is off.
  * @param sources - Local light and dark field images.
- * @returns The preview overlay and its control, or nothing in production.
+ * @returns The overlay, or nothing.
  */
 export function HeroDither({ sources }: { sources: { light: string; dark: string } }) {
-  return preview ? <HeroDitherCanvas sources={sources} /> : null;
+  return activeDitherPreset ? <HeroDitherCanvas sources={sources} /> : null;
 }

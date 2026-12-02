@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { animateMini } from "motion/react";
 import { BrandMark } from "@/components/brand-mark/brand-mark";
+import { DitheredMark } from "./dithered-mark";
 import styles from "./opening-splash.module.scss";
 
 const MINIMUM_VISIBLE_MS = 1_800;
@@ -334,8 +335,9 @@ export function OpeningSplash() {
       data-slot="opening-splash"
       data-state={phase}
     >
-      <div className="text-center">
-        <BrandMark className="mx-auto h-auto w-24 text-foreground md:w-32" />
+      <div className={clsx(styles.mark, "relative mx-auto w-24 md:w-32")}>
+        <BrandMark className="block h-auto w-full text-foreground" />
+        <DitheredMark className="absolute inset-0 h-full w-full text-foreground" />
       </div>
     </div>
   );

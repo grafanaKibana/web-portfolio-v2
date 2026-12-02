@@ -1,7 +1,7 @@
-import { HeroDitherPreset } from "./hero-dither-preset";
+import { DitherPreset, type RasterTarget } from "../dither-preset";
 
 /** Line screen whose strokes thicken with ink, drawn at any angle. */
-export class LinesPreset extends HeroDitherPreset {
+export class LinesPreset extends DitherPreset {
   /** Thickens strokes across the chosen angle as coverage grows. */
   readonly shader = `
 uniform float u_lineAngle;
@@ -25,6 +25,23 @@ void mark(vec2 pixel, out float on, out vec3 low, out vec3 high) {
    */
   constructor(private readonly angle = 90, label = "Lines") {
     super(angle === 90 ? "lines" : `lines-${String(angle)}`, label, { depth: 0.22, fade: "smooth" });
+  }
+
+  /**
+   * Fills each pixel whose distance across the strokes falls below its coverage.
+   * @param target - Canvas and coverage sampler.
+   */
+  rasterize(target: RasterTarget) {
+    const { context, width, height, scale, coverage } = target;
+    const pitch = this.tone.cell * 3 * scale;
+    const radians = this.angle * Math.PI / 180;
+    const alpha = coverage(width, height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const across = ((x + 0.5) * Math.sin(radians) - (y + 0.5) * Math.cos(radians)) / pitch;
+        if ((alpha[y * width + x] ?? 0) > Math.abs(across - Math.floor(across) - 0.5) * 2) context.fillRect(x, y, 1, 1);
+      }
+    }
   }
 
   /** @returns The stroke angle in radians. */

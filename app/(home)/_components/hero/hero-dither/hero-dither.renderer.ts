@@ -1,8 +1,8 @@
 import { resolveHeroCover, resolveHeroRaster } from "../hero-background.helpers";
 import { type Rgb, lumaOf, resolveDitherRamp, resolveLumaRange } from "./hero-dither.helpers";
-import { currentPreset, observePreset } from "./hero-dither.selection";
 import { composeDitherShader, heroDitherVertexShader } from "./hero-dither.shader";
-import type { HeroDitherPreset } from "./presets/hero-dither-preset";
+import type { DitherPreset } from "@/lib/dither/dither-preset";
+import { observeDarkTheme } from "@/lib/dither/dither";
 
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
@@ -16,11 +16,11 @@ export type HeroDitherInputs = {
   palettes: { light: readonly string[]; dark: readonly string[] };
 };
 
-/** Redraws the hero field through the applied dither preset on its own overlay canvas. */
+/** Redraws the hero field through a dither preset on its own overlay canvas. */
 export class HeroDitherRenderer {
   private gl: WebGL2RenderingContext | null = null;
   private field: Field | null = null;
-  private preset: HeroDitherPreset | null = null;
+  private preset: DitherPreset | null = null;
   private readonly programs = new Map<string, WebGLProgram>();
   private readonly locations = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
   private limits: readonly [number, readonly [number, number]] | null = null;
@@ -38,13 +38,14 @@ export class HeroDitherRenderer {
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   /**
-   * Retains the overlay canvas and the theme inputs it draws from.
+   * Retains the overlay canvas, the preset it draws, and the theme inputs it draws from.
    * @param canvas - Decorative surface layered above the static hero.
+   * @param target - Preset to draw.
    * @param inputs - Field images and palettes for both color themes.
    */
-  constructor(private readonly canvas: HTMLCanvasElement, private readonly inputs: HeroDitherInputs) {}
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly target: DitherPreset, private readonly inputs: HeroDitherInputs) {}
 
-  /** Observes the applied preset, size, visibility, and motion preference. */
+  /** Observes the color theme, size, visibility, and motion preference. */
   start() {
     /** Requests a redraw for visibility and preference changes. */
     const schedule = () => { this.requestFrame(); };
@@ -56,7 +57,7 @@ export class HeroDitherRenderer {
     resize.observe(this.canvas);
     intersection.observe(this.canvas);
     this.cleanups.push(
-      observePreset(() => { void this.update(); }),
+      observeDarkTheme(() => { void this.update(); }),
       () => { resize.disconnect(); },
       () => { intersection.disconnect(); },
       this.listen(document, "visibilitychange", schedule),
@@ -128,18 +129,11 @@ export class HeroDitherRenderer {
     if (this.animating()) this.frame = window.requestAnimationFrame(this.tick);
   };
 
-  /** Loads what the applied preset needs, then draws or hides the overlay. */
+  /** Loads what the preset needs for the current color theme, then draws the overlay. */
   private async update() {
     if (this.disposed) return;
     const generation = ++this.generation;
-    const preset = currentPreset();
-    if (!preset) {
-      this.preset = null;
-      window.cancelAnimationFrame(this.frame);
-      this.frame = 0;
-      this.setState("off");
-      return;
-    }
+    const preset = this.target;
     this.colorTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
     try {
       const gl = this.context();
@@ -184,7 +178,7 @@ export class HeroDitherRenderer {
    * @returns The linked program.
    * @throws When the shader fails to compile or link.
    */
-  private program(gl: WebGL2RenderingContext, preset: HeroDitherPreset) {
+  private program(gl: WebGL2RenderingContext, preset: DitherPreset) {
     const cached = this.programs.get(preset.id);
     if (cached) return cached;
     const program = gl.createProgram();
@@ -264,7 +258,7 @@ export class HeroDitherRenderer {
    * @param preset - Preset that may supply a texture.
    * @param generation - Update that requested the texture.
    */
-  private async presetTexture(gl: WebGL2RenderingContext, preset: HeroDitherPreset, generation: number) {
+  private async presetTexture(gl: WebGL2RenderingContext, preset: DitherPreset, generation: number) {
     if (this.textures.has(preset.id)) return;
     const source = await preset.texture();
     if (source && generation === this.generation && !gl.isContextLost()) this.textures.set(preset.id, this.upload(gl, 1, source));
@@ -295,7 +289,7 @@ export class HeroDitherRenderer {
   }
 
   /**
-   * Renders one frame for the applied preset.
+   * Renders one frame for the preset.
    * @param now - Clock in milliseconds that drives ambient motion.
    * @returns Whether a frame was drawn.
    */

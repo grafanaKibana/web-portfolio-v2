@@ -1,10 +1,11 @@
-import { HeroDitherPreset } from "./hero-dither-preset";
+import { DitherPreset, type RasterTarget } from "../dither-preset";
+import { cellNoise } from "../dither";
 
 /** Font weights drawn into the atlas, light to heavy. */
 const WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900] as const;
 
 /** Binary digits whose font weight follows ink, with a share of digits slowly morphing between 0 and 1. */
-export class GlyphsPreset extends HeroDitherPreset {
+export class GlyphsPreset extends DitherPreset {
   /** Draws one binary digit per cell at the weight its ink calls for, morphing a share of digits between 0 and 1. */
   readonly shader = `
 uniform sampler2D u_presetTexture;
@@ -65,6 +66,33 @@ void mark(vec2 pixel, out float on, out vec3 low, out vec3 high) {
    */
   override uniforms(moving: boolean) {
     return { u_flip: moving ? this.flip : 0 };
+  }
+
+  /**
+   * Draws one character per cell at the weight its coverage calls for, fading the faintest out by opacity.
+   * @param target - Canvas, coverage sampler, and glyph settings.
+   */
+  rasterize(target: RasterTarget) {
+    const { context, width, height, scale, coverage, glyphs, glyphFamily } = target;
+    const cellWidth = this.tone.cell * 2 * scale;
+    const cellHeight = this.tone.cell * 3.6 * scale;
+    const columns = Math.ceil(width / cellWidth);
+    const rows = Math.ceil(height / cellHeight);
+    const alpha = coverage(columns, rows);
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        const value = alpha[row * columns + column] ?? 0;
+        if (value < 0.04) continue;
+        const weight = (Math.min(8, Math.floor(value * 8 + cellNoise(column, row))) + 1) * 100;
+        const eased = Math.min(1, value / 0.5);
+        context.globalAlpha = eased * eased * (3 - 2 * eased);
+        context.font = `${String(weight)} ${String(cellHeight * 0.925)}px ${glyphFamily}`;
+        context.fillText(glyphs[column % glyphs.length] ?? "0", (column + 0.5) * cellWidth, (row + 0.52) * cellHeight);
+      }
+    }
+    context.globalAlpha = 1;
   }
 
   /** @returns An atlas of the binary digits at every font weight. */

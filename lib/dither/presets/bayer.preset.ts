@@ -1,4 +1,5 @@
-import { HeroDitherPreset } from "./hero-dither-preset";
+import { DitherPreset, type RasterTarget } from "../dither-preset";
+import { bayerThreshold } from "../dither";
 
 /** Labels and palette distances of the Bayer weights. */
 const weights = {
@@ -7,7 +8,7 @@ const weights = {
 } as const;
 
 /** Ordered 8×8 Bayer dots mixing neighboring palette stops; heavier weights mix stops further apart. */
-export class BayerPreset extends HeroDitherPreset {
+export class BayerPreset extends DitherPreset {
   /** Marks each Bayer cell whose threshold falls below the cell's coverage. */
   readonly shader = `
 void mark(vec2 pixel, out float on, out vec3 low, out vec3 high) {
@@ -24,5 +25,22 @@ void mark(vec2 pixel, out float on, out vec3 low, out vec3 high) {
    */
   constructor(weight: keyof typeof weights) {
     super(`bayer-${weight}`, weights[weight].label, { depth: weights[weight].depth });
+  }
+
+  /**
+   * Fills each cell whose Bayer threshold falls below its coverage.
+   * @param target - Canvas and coverage sampler.
+   */
+  rasterize(target: RasterTarget) {
+    const { context, width, height, scale, coverage } = target;
+    const cell = Math.max(1, Math.round(this.tone.cell * scale));
+    const columns = Math.ceil(width / cell);
+    const rows = Math.ceil(height / cell);
+    const alpha = coverage(columns, rows);
+    for (let row = 0; row < rows; row += 1) {
+      for (let column = 0; column < columns; column += 1) {
+        if ((alpha[row * columns + column] ?? 0) > bayerThreshold(column, row, 8)) context.fillRect(column * cell, row * cell, cell, cell);
+      }
+    }
   }
 }

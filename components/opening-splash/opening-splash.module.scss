@@ -31,3 +31,8 @@
   opacity: 1;
   transform: none;
 }
+
+/* The dithered mark replaces the vector one only once its marks are drawn. */
+.mark:has(> canvas[data-ready]) > svg {
+  visibility: hidden;
+}
