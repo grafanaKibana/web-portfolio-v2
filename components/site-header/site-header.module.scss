@@ -77,9 +77,11 @@
 }
 
 /* Over the dithered hero, translucent hover surfaces on header controls frost the marks behind them. */
-@media not (prefers-reduced-transparency: reduce) {
-  :global(html[data-hero-dither-bell]) .header [data-slot="button"]:hover {
-    backdrop-filter: blur(10px);
+:global(html[data-hero-dither-bell]) .header [data-slot="button"]:hover {
+  backdrop-filter: blur(10px);
+
+  @media (prefers-reduced-transparency: reduce) {
+    backdrop-filter: none;
   }
 }
 

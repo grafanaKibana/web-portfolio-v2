@@ -7,6 +7,9 @@ import { observeDarkTheme } from "@/lib/dither/dither";
 /** Renderer names of CPU rasterizers that run WebGL in software. */
 const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i;
 
+/** Drawing-buffer density cap; denser screens and deep zoom upscale whole pixels instead of allocating ever larger buffers. */
+const MAX_SCALE = 2;
+
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 
@@ -35,6 +38,7 @@ export class HeroDitherRenderer {
   private generation = 0;
   private frame = 0;
   private lastFrame = 0;
+  private resized = false;
   private visible = true;
   private disposed = false;
   private readonly cleanups: (() => void)[] = [];
@@ -52,7 +56,11 @@ export class HeroDitherRenderer {
   start() {
     /** Requests a redraw for visibility and preference changes. */
     const schedule = () => { this.requestFrame(); };
-    const resize = new ResizeObserver(() => { void this.update(); });
+    // Zooming resizes continuously; each change only needs one redraw at the next frame, not a reload.
+    const resize = new ResizeObserver(() => {
+      this.resized = true;
+      schedule();
+    });
     const intersection = new IntersectionObserver(([entry]) => {
       this.visible = entry?.isIntersecting ?? true;
       schedule();
@@ -105,7 +113,7 @@ export class HeroDitherRenderer {
    * @param state - Off, drawn, or unavailable.
    */
   private setState(state: "off" | "ready" | "fallback") {
-    if (!this.disposed) this.canvas.dataset.ditherState = state;
+    if (!this.disposed && this.canvas.dataset.ditherState !== state) this.canvas.dataset.ditherState = state;
   }
 
   /** @returns Whether ambient motion should run for the current preset and viewing conditions. */
@@ -125,9 +133,11 @@ export class HeroDitherRenderer {
    */
   private readonly tick = (now: number) => {
     this.frame = 0;
-    if (!this.animating() || now - this.lastFrame >= FRAME_INTERVAL_MS) {
+    if (!this.animating() || now - this.lastFrame >= FRAME_INTERVAL_MS || this.resized) {
       this.lastFrame = now;
-      if (!this.draw(now)) this.setState("fallback");
+      this.resized = false;
+      // A frame that fits again after one that did not, such as after zooming back out, brings the overlay back.
+      this.setState(this.draw(now) ? "ready" : "fallback");
     }
     if (this.animating()) this.frame = window.requestAnimationFrame(this.tick);
   };
@@ -142,7 +152,10 @@ export class HeroDitherRenderer {
       const gl = this.context();
       const source = this.inputs.sources[this.colorTheme];
       if (this.field?.source !== source) {
-        // The page's foregrounds switch theme at once, so the old theme's field hides until the new one is drawn.
+        // The page's foregrounds switch theme at once, so the old theme's field hides, and stops drawing, until the new one is ready.
+        this.preset = null;
+        window.cancelAnimationFrame(this.frame);
+        this.frame = 0;
         this.setState("off");
         await this.loadField(gl, source, generation);
       }
@@ -316,8 +329,9 @@ export class HeroDitherRenderer {
     }
     const limits = this.limits;
     // Large high-density windows exceed the hero pixel budget; a whole-number fraction of the ratio, scaled up without smoothing, keeps cells even.
+    const density = Math.min(window.devicePixelRatio || 1, MAX_SCALE);
     const raster = [1, 2, 3]
-      .map((divisor) => resolveHeroRaster(rect.width, rect.height, window.devicePixelRatio / divisor, ...limits))
+      .map((divisor) => resolveHeroRaster(rect.width, rect.height, density / divisor, ...limits))
       .find((candidate) => candidate !== null);
     if (!raster) return false;
     if (raster.pixelRatio < window.devicePixelRatio - 0.01) this.canvas.dataset.ditherScaled = "";

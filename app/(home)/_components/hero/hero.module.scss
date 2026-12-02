@@ -449,23 +449,31 @@ $hero-action-nest-tip-radius: 0.125rem;
 }
 
 /* While the dither overlay draws the field, translucent hero surfaces frost the marks behind them, hovered buttons included. */
-@media not (prefers-reduced-transparency: reduce) {
-  .hero:has(> [data-dither-state="ready"]) {
-    .availability,
-    .jumpLink:hover,
-    .primaryActions :is(a, button):hover {
-      backdrop-filter: blur(10px);
+.hero:has(> [data-dither-state="ready"]) {
+  .availability,
+  .jumpLink:hover,
+  .primaryActions :is(a, button):hover {
+    backdrop-filter: blur(10px);
+  }
+
+  /* Wide layouts paint the jump links' hover surface on a nested-mask pseudo-element, so the frost follows that shape. */
+  @media (min-width: 48rem) {
+    .jumpLink:hover {
+      backdrop-filter: none;
     }
 
-    /* Wide layouts paint the jump links' hover surface on a nested-mask pseudo-element, so the frost follows that shape. */
-    @media (min-width: 48rem) {
-      .jumpLink:hover {
-        backdrop-filter: none;
-      }
+    .jumpLink::before {
+      backdrop-filter: blur(10px);
+    }
+  }
 
-      .jumpLink::before {
-        backdrop-filter: blur(10px);
-      }
+  /* A negated query would hide the frost from browsers that do not know this preference, so only an explicit request removes it. */
+  @media (prefers-reduced-transparency: reduce) {
+    .availability,
+    .jumpLink:hover,
+    .jumpLink::before,
+    .primaryActions :is(a, button):hover {
+      backdrop-filter: none;
     }
   }
 }
