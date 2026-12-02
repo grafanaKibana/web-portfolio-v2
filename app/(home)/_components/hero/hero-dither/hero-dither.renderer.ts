@@ -141,7 +141,11 @@ export class HeroDitherRenderer {
     try {
       const gl = this.context();
       const source = this.inputs.sources[this.colorTheme];
-      if (this.field?.source !== source) await this.loadField(gl, source, generation);
+      if (this.field?.source !== source) {
+        // The page's foregrounds switch theme at once, so the old theme's field hides until the new one is drawn.
+        this.setState("off");
+        await this.loadField(gl, source, generation);
+      }
       if (generation !== this.generation) return;
       this.program(gl, preset);
       await this.presetTexture(gl, preset, generation);
