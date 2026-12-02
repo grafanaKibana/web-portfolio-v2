@@ -382,7 +382,29 @@ test("first-visit hero reveal waits for the splash handoff", { tag: "@webkit" },
   }
 });
 
+/**
+ * Makes WebGL2 unavailable so the dither overlay falls back and the static compositor draws, on machines with or without a GPU.
+ * @param page - Page whose canvases should refuse WebGL2.
+ */
+async function withoutDitherOverlay(page: Page) {
+  await page.addInitScript(() => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- The native method is re-bound to each canvas below.
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    /**
+     * Refuses WebGL2 and defers every other context to the browser.
+     * @param this - Canvas requesting its rendering context.
+     * @param type - Requested rendering context.
+     * @param args - Browser context options.
+     * @returns Null for WebGL2, otherwise the native context.
+     */
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...args: unknown[]) {
+      return type === "webgl2" ? null : (getContext as (...parameters: unknown[]) => unknown).call(this, type, ...args);
+    } as typeof getContext;
+  });
+}
+
 test("opening splash preloads and decodes only the resolved-theme hero", { tag: "@webkit" }, async ({ page }) => {
+  await withoutDitherOverlay(page);
   await page.emulateMedia({ colorScheme: "light" });
   await page.addInitScript(() => {
     localStorage.setItem("theme", "dark");

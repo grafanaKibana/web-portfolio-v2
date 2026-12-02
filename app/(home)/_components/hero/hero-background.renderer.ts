@@ -20,6 +20,7 @@ export class HeroBackgroundRenderer {
   private frame = 0;
   private resizeObserver: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
+  private overlayObserver: MutationObserver | null = null;
   private field: { source: string; image: Promise<ImageBitmap | HTMLImageElement> } | null = null;
   private grain: Promise<ImageBitmap | HTMLImageElement> | null = null;
 
@@ -43,7 +44,40 @@ export class HeroBackgroundRenderer {
     this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     this.resizeObserver = new ResizeObserver(this.onResize);
     this.resizeObserver.observe(this.canvas);
+    const overlay = this.overlay();
+    if (overlay) {
+      // An overlay that gives up later hands the field back to this canvas.
+      this.overlayObserver = new MutationObserver(() => {
+        if (overlay.dataset.ditherState === "fallback" && this.canvas.dataset.openingRenderer === "covered") void this.draw();
+      });
+      this.overlayObserver.observe(overlay, { attributes: true, attributeFilter: ["data-dither-state"] });
+    }
     void this.draw();
+  }
+
+  /** @returns The sibling canvas that redraws the whole field above this one, when the hero has one. */
+  private overlay() {
+    return this.canvas.parentElement?.querySelector<HTMLCanvasElement>(":scope > canvas[data-dither-state]") ?? null;
+  }
+
+  /**
+   * Waits for a sibling overlay to draw its first frame or give up.
+   * @returns Whether the overlay covers this canvas, so drawing here would be wasted work.
+   */
+  private async covered() {
+    const overlay = this.overlay();
+    if (!overlay) return false;
+    if (overlay.hasAttribute("data-opening-pending")) {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (overlay.hasAttribute("data-opening-pending")) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(overlay, { attributes: true, attributeFilter: ["data-opening-pending"] });
+      });
+    }
+    return overlay.dataset.ditherState !== "fallback";
   }
 
   /** Releases observers, pending work, decoded references, and the route-owned GPU context. */
@@ -53,6 +87,7 @@ export class HeroBackgroundRenderer {
     window.cancelAnimationFrame(this.frame);
     this.resizeObserver?.disconnect();
     this.themeObserver?.disconnect();
+    this.overlayObserver?.disconnect();
     window.removeEventListener("resize", this.onResize);
     this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
@@ -95,7 +130,7 @@ export class HeroBackgroundRenderer {
    * Atomically controls fallback visibility and publishes terminal splash readiness.
    * @param state - Pending, fully drawn, or fallback rendering state.
    */
-  private setState(state: "pending" | "ready" | "fallback") {
+  private setState(state: "pending" | "ready" | "fallback" | "covered") {
     if (this.disposed) return;
     this.canvas.dataset.openingRenderer = state;
     if (state !== "pending") this.canvas.dispatchEvent(new Event("opening-renderer-settled"));
@@ -212,6 +247,13 @@ export class HeroBackgroundRenderer {
     const generation = ++this.generation;
     this.theme = this.currentTheme();
     const source = this.theme === "dark" ? this.sources.dark : this.sources.light;
+    // Under an overlay this canvas is never seen, and its full-size decode and upload would stall the page for nothing.
+    const covered = await this.covered();
+    if (generation !== this.generation) return;
+    if (covered) {
+      this.setState("covered");
+      return;
+    }
     try {
       this.resources ??= this.initialize();
       if (this.field?.source !== source) {
