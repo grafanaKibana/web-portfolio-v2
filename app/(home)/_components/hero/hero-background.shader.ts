@@ -1,6 +1,7 @@
 import { heroFadeStops } from "./hero-background.config";
 
-const fadeBranches = heroFadeStops.slice(1).map((endStop, index) => {
+/** GLSL branches of the vertical page-color fade, shared by every hero shader. */
+export const fadeBranches = heroFadeStops.slice(1).map((endStop, index) => {
   const startStop = heroFadeStops[index];
   if (!startStop) throw new Error("Hero fade stops must be contiguous.");
   const start: number = startStop[0];

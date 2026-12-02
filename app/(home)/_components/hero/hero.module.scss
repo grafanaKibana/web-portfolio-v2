@@ -447,3 +447,10 @@ $hero-action-nest-tip-radius: 0.125rem;
     animation-delay: 0ms;
   }
 }
+
+/* While a dither preset draws the field, the hero's translucent surfaces frost the marks behind them. */
+@media not (prefers-reduced-transparency: reduce) {
+  .hero:has(> [data-dither-state="ready"]) :is(.availability, .jumpLink) {
+    backdrop-filter: blur(10px);
+  }
+}

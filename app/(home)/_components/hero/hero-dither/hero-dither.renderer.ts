@@ -1,0 +1,386 @@
+import { resolveHeroCover, resolveHeroRaster } from "../hero-background.helpers";
+import { type Rgb, lumaOf, resolveDitherRamp, resolveLumaRange } from "./hero-dither.helpers";
+import { currentPreset, observePreset } from "./hero-dither.selection";
+import { composeDitherShader, heroDitherVertexShader } from "./hero-dither.shader";
+import type { HeroDitherPreset } from "./presets/hero-dither-preset";
+
+/** Ambient motion redraws at 30 frames per second. */
+const FRAME_INTERVAL_MS = 1000 / 30;
+
+/** Decoded field texture with the tone span used to map brightness to ink. */
+type Field = { source: string; texture: WebGLTexture; width: number; height: number; luma: readonly [number, number] };
+
+/** Local field images and palettes for both color themes. */
+export type HeroDitherInputs = {
+  sources: { light: string; dark: string };
+  palettes: { light: readonly string[]; dark: readonly string[] };
+};
+
+/** Redraws the hero field through the applied dither preset on its own overlay canvas. */
+export class HeroDitherRenderer {
+  private gl: WebGL2RenderingContext | null = null;
+  private field: Field | null = null;
+  private preset: HeroDitherPreset | null = null;
+  private readonly programs = new Map<string, WebGLProgram>();
+  private readonly locations = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
+  private limits: readonly [number, readonly [number, number]] | null = null;
+  private readonly textures = new Map<string, WebGLTexture>();
+  private colorTheme: "light" | "dark" = "light";
+  private ramp: Rgb[] = [];
+  private page: Rgb = [1, 1, 1];
+  private veil: { color: Rgb; opacity: number } = { color: [1, 1, 1], opacity: 0 };
+  private generation = 0;
+  private frame = 0;
+  private lastFrame = 0;
+  private visible = true;
+  private disposed = false;
+  private readonly cleanups: (() => void)[] = [];
+  private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  /**
+   * Retains the overlay canvas and the theme inputs it draws from.
+   * @param canvas - Decorative surface layered above the static hero.
+   * @param inputs - Field images and palettes for both color themes.
+   */
+  constructor(private readonly canvas: HTMLCanvasElement, private readonly inputs: HeroDitherInputs) {}
+
+  /** Observes the applied preset, size, visibility, and motion preference. */
+  start() {
+    /** Requests a redraw for visibility and preference changes. */
+    const schedule = () => { this.requestFrame(); };
+    const resize = new ResizeObserver(() => { void this.update(); });
+    const intersection = new IntersectionObserver(([entry]) => {
+      this.visible = entry?.isIntersecting ?? true;
+      schedule();
+    });
+    resize.observe(this.canvas);
+    intersection.observe(this.canvas);
+    this.cleanups.push(
+      observePreset(() => { void this.update(); }),
+      () => { resize.disconnect(); },
+      () => { intersection.disconnect(); },
+      this.listen(document, "visibilitychange", schedule),
+      this.listen(this.reducedMotion, "change", schedule),
+      this.listen(this.canvas, "webglcontextlost", (event) => {
+        event.preventDefault();
+        this.generation += 1;
+        this.release();
+        this.setState("fallback");
+      }),
+      this.listen(this.canvas, "webglcontextrestored", () => { void this.update(); }),
+    );
+    void this.update();
+  }
+
+  /** Stops drawing and releases observers and GPU resources. */
+  dispose() {
+    this.disposed = true;
+    this.generation += 1;
+    window.cancelAnimationFrame(this.frame);
+    this.cleanups.splice(0).forEach((cleanup) => { cleanup(); });
+    this.release();
+    // A canvas still in the document is being remounted (React development double effects) and reuses this context.
+    if (!this.canvas.isConnected) this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    this.gl = null;
+  }
+
+  /**
+   * Adds an event listener and returns its removal.
+   * @param target - Event source.
+   * @param type - Event name.
+   * @param listener - Handler to register.
+   * @returns A function that removes the listener.
+   */
+  private listen(target: EventTarget, type: string, listener: (event: Event) => void) {
+    target.addEventListener(type, listener);
+    return () => { target.removeEventListener(type, listener); };
+  }
+
+  /**
+   * Publishes whether the overlay should be visible.
+   * @param state - Off, drawn, or unavailable.
+   */
+  private setState(state: "off" | "ready" | "fallback") {
+    if (!this.disposed) this.canvas.dataset.ditherState = state;
+  }
+
+  /** @returns Whether ambient motion should run for the current preset and viewing conditions. */
+  private animating() {
+    return this.preset !== null && !this.reducedMotion.matches && !document.hidden && this.visible && this.preset.tone.tide.amount > 0;
+  }
+
+  /** Coalesces redraw requests into the next permitted animation frame. */
+  private requestFrame() {
+    if (!this.preset || this.frame) return;
+    this.frame = window.requestAnimationFrame(this.tick);
+  }
+
+  /**
+   * Draws one frame and keeps ambient motion running at a bounded rate.
+   * @param now - Frame timestamp in milliseconds.
+   */
+  private readonly tick = (now: number) => {
+    this.frame = 0;
+    if (!this.animating() || now - this.lastFrame >= FRAME_INTERVAL_MS) {
+      this.lastFrame = now;
+      if (!this.draw(now)) this.setState("fallback");
+    }
+    if (this.animating()) this.frame = window.requestAnimationFrame(this.tick);
+  };
+
+  /** Loads what the applied preset needs, then draws or hides the overlay. */
+  private async update() {
+    if (this.disposed) return;
+    const generation = ++this.generation;
+    const preset = currentPreset();
+    if (!preset) {
+      this.preset = null;
+      window.cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.setState("off");
+      return;
+    }
+    this.colorTheme = document.documentElement.classList.contains("dark") ? "dark" : "light";
+    try {
+      const gl = this.context();
+      const source = this.inputs.sources[this.colorTheme];
+      if (this.field?.source !== source) await this.loadField(gl, source, generation);
+      if (generation !== this.generation) return;
+      this.program(gl, preset);
+      await this.presetTexture(gl, preset, generation);
+      if (generation !== this.generation) return;
+      // The preset is committed only once its program and texture exist, so the previous loop never draws it half-loaded.
+      this.preset = preset;
+      this.readColors();
+      window.cancelAnimationFrame(this.frame);
+      this.frame = 0;
+      this.setState(this.draw(performance.now()) ? "ready" : "fallback");
+      this.requestFrame();
+    } catch {
+      if (generation !== this.generation) return;
+      this.release();
+      this.setState("fallback");
+    }
+  }
+
+  /**
+   * Creates the WebGL2 context once.
+   * @returns The overlay context.
+   * @throws When WebGL2 is unavailable.
+   */
+  private context() {
+    if (this.gl && !this.gl.isContextLost()) return this.gl;
+    const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
+    if (!gl) throw new Error("Dither preview requires WebGL2");
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    this.gl = gl;
+    return gl;
+  }
+
+  /**
+   * Compiles, or reuses, the program built around a preset's marks.
+   * @param gl - Overlay context.
+   * @param preset - Preset whose shader to build.
+   * @returns The linked program.
+   * @throws When the shader fails to compile or link.
+   */
+  private program(gl: WebGL2RenderingContext, preset: HeroDitherPreset) {
+    const cached = this.programs.get(preset.id);
+    if (cached) return cached;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, heroDitherVertexShader], [gl.FRAGMENT_SHADER, composeDitherShader(preset.shader)]] as const) {
+      const shader = gl.createShader(type);
+      if (!shader) throw new Error("Dither shader unavailable");
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || "Dither shader compilation failed");
+      gl.attachShader(program, shader);
+      gl.deleteShader(shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Dither shader linking failed");
+    this.programs.set(preset.id, program);
+    return program;
+  }
+
+  /**
+   * Creates a mipmapped texture from an image source.
+   * @param gl - Overlay context.
+   * @param unit - Texture unit to bind.
+   * @param source - Pixels to upload.
+   * @returns The bound texture.
+   */
+  private upload(gl: WebGL2RenderingContext, unit: number, source: TexImageSource) {
+    const texture = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    return texture;
+  }
+
+  /**
+   * Uploads a field image and measures its tone span after the veil, unless a newer update superseded this one.
+   * @param gl - Overlay context.
+   * @param source - Local field image URL.
+   * @param generation - Update that requested the field.
+   * @throws When the field cannot be sampled.
+   */
+  private async loadField(gl: WebGL2RenderingContext, source: string, generation: number) {
+    const image = new Image();
+    image.decoding = "async";
+    image.src = source;
+    await image.decode();
+    if (generation !== this.generation || gl.isContextLost()) return;
+    if (this.field) gl.deleteTexture(this.field.texture);
+    const texture = this.upload(gl, 0, image);
+    const sample = document.createElement("canvas");
+    sample.width = 96;
+    sample.height = 63;
+    const context = sample.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Field sampling unavailable");
+    context.drawImage(image, 0, 0, sample.width, sample.height);
+    const data = context.getImageData(0, 0, sample.width, sample.height).data;
+    this.readColors();
+    const { color, opacity } = this.veil;
+    const lumas: number[] = [];
+    for (let index = 0; index < data.length; index += 4) {
+      const pixel = [0, 1, 2].map((channel) => {
+        const value = (data[index + channel] ?? 0) / 255;
+        return value + ((color[channel] ?? 0) - value) * opacity;
+      }) as unknown as Rgb;
+      lumas.push(lumaOf(pixel));
+    }
+    this.field = { source, texture, width: image.naturalWidth, height: image.naturalHeight, luma: resolveLumaRange(lumas, this.colorTheme) };
+  }
+
+  /**
+   * Uploads, or reuses, the texture a preset samples, unless a newer update superseded this one.
+   * @param gl - Overlay context.
+   * @param preset - Preset that may supply a texture.
+   * @param generation - Update that requested the texture.
+   */
+  private async presetTexture(gl: WebGL2RenderingContext, preset: HeroDitherPreset, generation: number) {
+    if (this.textures.has(preset.id)) return;
+    const source = await preset.texture();
+    if (source && generation === this.generation && !gl.isContextLost()) this.textures.set(preset.id, this.upload(gl, 1, source));
+  }
+
+  /**
+   * Converts a computed CSS color to normalized sRGB.
+   * @param value - Any color the browser can paint.
+   * @returns Normalized components.
+   */
+  private rgb(value: string): Rgb {
+    const sample = document.createElement("canvas");
+    sample.width = sample.height = 1;
+    const context = sample.getContext("2d");
+    if (!context) return [0, 0, 0];
+    context.fillStyle = value.trim();
+    context.fillRect(0, 0, 1, 1);
+    const [red = 0, green = 0, blue = 0] = context.getImageData(0, 0, 1, 1).data;
+    return [red / 255, green / 255, blue / 255];
+  }
+
+  /** Reads the page, veil, and palette colors for the current color theme. */
+  private readColors() {
+    const style = getComputedStyle(this.canvas);
+    this.page = this.rgb(style.getPropertyValue("--background"));
+    this.veil = { color: this.rgb(style.getPropertyValue("--hero-surface")), opacity: Number(style.getPropertyValue("--hero-veil")) || 0 };
+    this.ramp = resolveDitherRamp(this.inputs.palettes[this.colorTheme], this.veil.color, this.veil.opacity, this.colorTheme);
+  }
+
+  /**
+   * Renders one frame for the applied preset.
+   * @param now - Clock in milliseconds that drives ambient motion.
+   * @returns Whether a frame was drawn.
+   */
+  private draw(now: number) {
+    const { gl, field, preset } = this;
+    const program = preset ? this.programs.get(preset.id) : undefined;
+    if (!gl || !program || !field || !preset) return false;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!this.limits) {
+      const viewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+      this.limits = [Number(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)), [Number(viewport[0]), Number(viewport[1])]];
+    }
+    const limits = this.limits;
+    // Large high-density windows exceed the hero pixel budget; a whole-number fraction of the ratio, scaled up without smoothing, keeps cells even.
+    const raster = [1, 2, 3]
+      .map((divisor) => resolveHeroRaster(rect.width, rect.height, window.devicePixelRatio / divisor, ...limits))
+      .find((candidate) => candidate !== null);
+    if (!raster) return false;
+    if (raster.pixelRatio < window.devicePixelRatio - 0.01) this.canvas.dataset.ditherScaled = "";
+    else delete this.canvas.dataset.ditherScaled;
+    if (this.canvas.width !== raster.width || this.canvas.height !== raster.height) {
+      this.canvas.width = raster.width;
+      this.canvas.height = raster.height;
+    }
+    const scale = raster.pixelRatio;
+    const moving = !this.reducedMotion.matches;
+    const hero = this.canvas.parentElement?.getBoundingClientRect();
+    const { tone } = preset;
+    let cache = this.locations.get(program);
+    if (!cache) this.locations.set(program, cache = new Map<string, WebGLUniformLocation | null>());
+    const known = cache;
+    /**
+     * Looks up a shader uniform once per program.
+     * @param name - Uniform name.
+     * @returns Its location, or null when the compiler removed it.
+     */
+    const uniform = (name: string) => {
+      if (!known.has(name)) known.set(name, gl.getUniformLocation(program, name));
+      return known.get(name) ?? null;
+    };
+    gl.viewport(0, 0, raster.width, raster.height);
+    gl.useProgram(program);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, field.texture);
+    gl.uniform1i(uniform("u_field"), 0);
+    const texture = this.textures.get(preset.id);
+    if (texture) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform1i(uniform("u_presetTexture"), 1);
+    }
+    gl.uniform2f(uniform("u_resolution"), raster.width, raster.height);
+    gl.uniform2fv(uniform("u_crop"), new Float32Array(resolveHeroCover(rect.width, rect.height, field.width, field.height)));
+    gl.uniform3fv(uniform("u_ramp[0]"), new Float32Array(this.ramp.flat()));
+    gl.uniform3fv(uniform("u_pageColor"), new Float32Array(this.page));
+    gl.uniform3fv(uniform("u_veilColor"), new Float32Array(this.veil.color));
+    gl.uniform1f(uniform("u_veil"), this.veil.opacity);
+    gl.uniform1f(uniform("u_lumaNear"), field.luma[0]);
+    gl.uniform1f(uniform("u_lumaFar"), field.luma[1]);
+    gl.uniform1i(uniform("u_thin"), tone.fade === "thin" ? 1 : 0);
+    gl.uniform1f(uniform("u_patternEnd"), hero && rect.height > 0 ? Math.min(1, Math.max(0.5, (hero.bottom - rect.top) / rect.height)) : 1);
+    gl.uniform1f(uniform("u_cell"), Math.max(1, Math.round(tone.cell * scale)));
+    gl.uniform1f(uniform("u_depth"), tone.depth);
+    gl.uniform1f(uniform("u_contrast"), tone.contrast);
+    gl.uniform1f(uniform("u_bias"), tone.bias);
+    gl.uniform1f(uniform("u_strength"), tone.strength);
+    gl.uniform1f(uniform("u_time"), now / 1000 * tone.tide.speed);
+    gl.uniform1f(uniform("u_tide"), moving ? tone.tide.amount : 0);
+    for (const [name, value] of Object.entries(preset.uniforms(moving))) gl.uniform1f(uniform(name), value);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    return true;
+  }
+
+  /** Frees GPU resources but keeps the context, which a remounted renderer on the same canvas reuses. */
+  private release() {
+    const gl = this.gl;
+    if (gl && !gl.isContextLost()) {
+      if (this.field) gl.deleteTexture(this.field.texture);
+      this.textures.forEach((texture) => { gl.deleteTexture(texture); });
+      this.programs.forEach((program) => { gl.deleteProgram(program); });
+    }
+    this.field = null;
+    this.textures.clear();
+    this.programs.clear();
+    this.locations.clear();
+    this.limits = null;
+  }
+}

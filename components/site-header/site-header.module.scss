@@ -65,6 +65,14 @@
       backdrop-filter: blur($radius);
       mask-image: linear-gradient(to top, transparent ($step - 1) * 10%, #000 ($step + 2) * 10%);
     }
+
+    /* While a hero dither preset is drawing, the graded blur narrows to the flipped bell it publishes around the controls. */
+    :global(html[data-hero-dither-bell]) & .veil > i:nth-child(#{$step}) {
+      mask-image: var(--hero-dither-bell), linear-gradient(to top, transparent ($step - 1) * 10%, #000 ($step + 2) * 10%);
+      mask-composite: intersect;
+      mask-repeat: no-repeat;
+      mask-size: 100% 100%;
+    }
   }
 }
 
