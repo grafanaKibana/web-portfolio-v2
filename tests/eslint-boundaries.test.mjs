@@ -133,6 +133,8 @@ test("strict colocation zones enforce resolved aliases, relatives, exports, type
     writeFixture(root, "mdx-components.tsx"),
     writeFixture(root, "app/(home)/_components/hero/hero.tsx"),
     writeFixture(root, "app/(home)/_components/hero/descriptor-rotation/descriptor-sequence.ts"),
+    writeFixture(root, "app/(home)/_components/hero/hero-dither/hero-dither.tsx"),
+    writeFixture(root, "app/(home)/_components/hero/hero-dither/hero-dither.renderer.ts"),
     writeFixture(root, "app/(home)/_components/about/about.tsx"),
     writeFixture(root, "app/(home)/_components/contact/contact.tsx"),
     writeFixture(root, "app/(home)/_components/booking-link/booking-link.tsx"),
@@ -218,6 +220,10 @@ test("strict colocation zones enforce resolved aliases, relatives, exports, type
     ["lib/content/load.ts", 'import "./load.test";', 1],
     ["lib/content/load.ts", 'import "@/tests/root-quality.test";', 1],
     ["app/(home)/_components/hero/hero.tsx", 'import "./private.server.test";', 1],
+    ["app/(home)/_components/hero/hero.tsx", 'import "./hero-dither/hero-dither";', 0],
+    ["app/(home)/_components/hero/hero.tsx", 'import "./hero-dither/hero-dither.renderer";', 1],
+    ["app/(home)/_components/hero/descriptor-rotation/descriptor-sequence.ts", 'import "../hero-dither/hero-dither.renderer";', 1],
+    ["app/(home)/_components/hero/hero-dither/hero-dither.tsx", 'import "./hero-dither.renderer";', 0],
     ["app/(home)/_components/hero/descriptor-rotation/descriptor-sequence.test.ts", 'import "./descriptor-sequence";', 0],
   ];
 
