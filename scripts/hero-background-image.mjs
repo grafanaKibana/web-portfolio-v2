@@ -60,6 +60,47 @@ export async function encodeStillImage(pixels, width, height) {
 }
 
 /**
+ * Averages whole blocks of a field into one pixel each, in a fixed order so every platform produces the same bytes.
+ * @param pixels - High-precision RGBA field.
+ * @param width - Pixel width, a multiple of the factor.
+ * @param height - Pixel height, a multiple of the factor.
+ * @param factor - Block side in pixels.
+ * @returns Opaque RGB bytes of the reduced field, with its width and height.
+ */
+export function reduceField(pixels, width, height, factor) {
+  const reducedWidth = width / factor;
+  const reducedHeight = height / factor;
+  const output = new Uint8ClampedArray(reducedWidth * reducedHeight * 3);
+  for (let y = 0; y < reducedHeight; y += 1) {
+    for (let x = 0; x < reducedWidth; x += 1) {
+      for (let channel = 0; channel < 3; channel += 1) {
+        let sum = 0;
+        for (let row = 0; row < factor; row += 1) {
+          const start = ((y * factor + row) * width + x * factor) * 4 + channel;
+          for (let column = 0; column < factor; column += 1) sum += pixels[start + column * 4];
+        }
+        output[(y * reducedWidth + x) * 3 + channel] = Math.round(sum / (factor * factor));
+      }
+    }
+  }
+  return { pixels: output, width: reducedWidth, height: reducedHeight };
+}
+
+/**
+ * Encodes a quarter-size, grain-free copy of a field for renderers that only sample it heavily smoothed.
+ * @param pixels - High-precision RGBA field.
+ * @param width - Pixel width.
+ * @param height - Pixel height.
+ * @returns Compact WebP bytes.
+ */
+export async function encodeSmoothedField(pixels, width, height) {
+  const reduced = reduceField(pixels, width, height, 4);
+  return sharp(reduced.pixels, { raw: { width: reduced.width, height: reduced.height, channels: 3 } })
+    .webp({ quality: 88 })
+    .toBuffer();
+}
+
+/**
  * Encodes the hero fade with spatial alpha dithering to avoid horizontal compositing bands.
  * @param stops - Ordered vertical fade positions and opacities.
  * @returns A lossless alpha texture, transparent at the top and opaque at the bottom.

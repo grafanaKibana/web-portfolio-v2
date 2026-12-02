@@ -118,7 +118,7 @@ function waitForRequiredMarkers(onObserver: (observer: MutationObserver) => void
 }
 
 /**
- * Waits for parse-time images and the Home renderer to settle before the splash reveals the page.
+ * Waits for parse-time images, the Home renderer, and any marked pending surface to settle before the splash reveals the page.
  * @param signal - Releases readiness listeners when the splash exits or unmounts.
  */
 async function waitForOpeningImages(signal: AbortSignal) {
@@ -147,7 +147,25 @@ async function waitForOpeningImages(signal: AbortSignal) {
     renderer.addEventListener("opening-renderer-settled", settle);
     signal.addEventListener("abort", settle, { once: true });
   });
-  await Promise.all([rendering, Promise.allSettled(links.map(async (link) => {
+  // Surfaces still preparing their first frame, such as a hero overlay, mark themselves and clear the mark when settled.
+  const preparing = Array.from(document.querySelectorAll("[data-opening-pending]"), (surface) => new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!surface.hasAttribute("data-opening-pending")) settle();
+    });
+    /** Releases both subscriptions after the surface settles or the bounded splash deadline. */
+    function settle() {
+      observer.disconnect();
+      signal.removeEventListener("abort", settle);
+      resolve();
+    }
+    observer.observe(surface, { attributes: true, attributeFilter: ["data-opening-pending"] });
+    signal.addEventListener("abort", settle, { once: true });
+  }));
+  await Promise.all([rendering, ...preparing, Promise.allSettled(links.map(async (link) => {
     const image = new Image();
     image.decoding = "async";
     image.src = link.href;

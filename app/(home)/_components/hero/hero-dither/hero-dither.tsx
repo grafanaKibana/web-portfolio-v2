@@ -1,26 +1,16 @@
-import { getImageProps, type StaticImageData } from "next/image";
+import { preload } from "react-dom";
 import { activeDitherPreset } from "@/lib/dither/dither.config";
 import { HeroDitherCanvas } from "./hero-dither.canvas";
 
-/** Field width the overlay asks the image optimizer for, at twice this rendered width. */
-const SMALL_FIELD_WIDTH = 540;
-
-/**
- * Resolves a small optimized copy of a field image; the overlay only samples it heavily smoothed, so it decodes a fraction of the original.
- * @param image - Statically imported field image.
- * @returns The optimized image URL.
- */
-function smallField(image: StaticImageData) {
-  return getImageProps({ src: image, alt: "", width: SMALL_FIELD_WIDTH, height: Math.round(SMALL_FIELD_WIDTH * image.height / image.width) }).props.src;
-}
-
 /**
  * Adds the active dither preset's overlay to the hero, or nothing while dithering is off.
- * @param sources - Statically imported light and dark field images.
+ * @param sources - Compact smoothed light and dark field images.
+ * @param sourceWidth - Width of the original field images the compact copies stand in for.
  * @returns The overlay, or nothing.
  */
-export function HeroDither({ sources }: { sources: { light: StaticImageData; dark: StaticImageData } }) {
-  return activeDitherPreset
-    ? <HeroDitherCanvas sources={{ light: smallField(sources.light), dark: smallField(sources.dark) }} sourceWidth={sources.light.width} />
-    : null;
+export function HeroDither({ sources, sourceWidth }: { sources: { light: string; dark: string }; sourceWidth: number }) {
+  if (!activeDitherPreset) return null;
+  // Both fields are a few kilobytes, so fetching them while the page parses lets the overlay draw as soon as it hydrates, in either theme.
+  for (const source of [sources.light, sources.dark]) preload(source, { as: "fetch", crossOrigin: "anonymous" });
+  return <HeroDitherCanvas sources={sources} sourceWidth={sourceWidth} />;
 }

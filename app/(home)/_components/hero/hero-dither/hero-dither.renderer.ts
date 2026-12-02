@@ -10,8 +10,6 @@ const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i
 /** Drawing-buffer density cap; denser screens and deep zoom upscale whole pixels instead of allocating ever larger buffers. */
 const MAX_SCALE = 2;
 
-/** Field width the overlay decodes to; it only ever samples the field heavily smoothed, so a quarter of the source is indistinguishable. */
-const FIELD_WIDTH = 960;
 /** Mip bias that smooths the original field enough to hide its baked grain between marks. */
 const SOURCE_FIELD_BIAS = 2.5;
 
@@ -98,6 +96,7 @@ export class HeroDitherRenderer {
     this.generation += 1;
     window.cancelAnimationFrame(this.frame);
     this.cleanups.splice(0).forEach((cleanup) => { cleanup(); });
+    this.canvas.removeAttribute("data-opening-pending");
     this.release();
     // A canvas still in the document is being remounted (React development double effects) and reuses this context.
     if (!this.canvas.isConnected) this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
@@ -121,6 +120,8 @@ export class HeroDitherRenderer {
    * @param state - Off, drawn, or unavailable.
    */
   private setState(state: "off" | "ready" | "fallback") {
+    // The opening splash holds the page until the first frame is drawn or given up on.
+    if (state !== "off") this.canvas.removeAttribute("data-opening-pending");
     if (!this.disposed && this.canvas.dataset.ditherState !== state) this.canvas.dataset.ditherState = state;
   }
 
@@ -159,6 +160,9 @@ export class HeroDitherRenderer {
     try {
       const gl = this.context();
       const source = this.inputs.sources[this.colorTheme];
+      // The shader compiles while the field loads.
+      const program = this.program(gl, preset);
+      program.catch(() => undefined);
       if (this.field?.source !== source) {
         // The page's foregrounds switch theme at once, so the old theme's field hides, and stops drawing, until the new one is ready.
         this.preset = null;
@@ -168,7 +172,7 @@ export class HeroDitherRenderer {
         await this.loadField(gl, source, generation);
       }
       if (generation !== this.generation) return;
-      await this.program(gl, preset);
+      await program;
       await this.presetTexture(gl, preset, generation);
       if (generation !== this.generation) return;
       // The preset is committed only once its program and texture exist, so the previous loop never draws it half-loaded.
@@ -284,12 +288,12 @@ export class HeroDitherRenderer {
    * @throws When the field cannot be sampled.
    */
   private async loadField(gl: WebGL2RenderingContext, source: string, generation: number) {
-    // Bitmaps decode, and shrink, off the main thread; a full-size image would decode and upload synchronously. The optimizer serves WebP only when asked.
-    const response = await fetch(source, { headers: { Accept: "image/avif,image/webp,*/*" } });
+    // Bitmaps made from the fetched bytes decode off the main thread.
+    const response = await fetch(source);
     if (!response.ok) throw new Error(`Field request failed with ${String(response.status)}`);
     const blob = await response.blob();
     const [image, small] = await Promise.all([
-      createImageBitmap(blob, { resizeWidth: FIELD_WIDTH, resizeQuality: "high" }),
+      createImageBitmap(blob),
       createImageBitmap(blob, { resizeWidth: 96, resizeHeight: 63, resizeQuality: "medium" }),
     ]);
     try {
@@ -327,7 +331,7 @@ export class HeroDitherRenderer {
       }) as unknown as Rgb;
       lumas.push(lumaOf(pixel));
     }
-    // The bias adds to the on-screen level of detail, so a smaller texture needs more of it to keep the original footprint; browsers that ignore the resize options decode at full size.
+    // The bias adds to the on-screen level of detail, so the compact field needs more of it to keep the original's footprint.
     const bias = SOURCE_FIELD_BIAS + Math.log2(this.inputs.sourceWidth / image.width);
     const texture = this.upload(gl, 0, image);
     if (this.field) gl.deleteTexture(this.field.texture);
@@ -354,7 +358,8 @@ export class HeroDitherRenderer {
   private rgb(value: string): Rgb {
     const sample = document.createElement("canvas");
     sample.width = sample.height = 1;
-    const context = sample.getContext("2d");
+    // A CPU-backed canvas reads its pixel back without a synchronous round trip to the GPU.
+    const context = sample.getContext("2d", { willReadFrequently: true });
     if (!context) return [0, 0, 0];
     context.fillStyle = value.trim();
     context.fillRect(0, 0, 1, 1);

@@ -18,7 +18,9 @@ import { HeroDither } from "./hero-dither/hero-dither";
 import styles from "./hero.module.scss";
 import { heroContrast, heroNoise } from "./hero-background.config";
 import lightImage from "./hero-light.generated.webp";
+import lightSmoothImage from "./hero-light-smooth.generated.webp";
 import darkImage from "./hero-dark.generated.webp";
+import darkSmoothImage from "./hero-dark-smooth.generated.webp";
 import noiseImage from "./hero-noise.generated.webp";
 import fadeImage from "./hero-fade.generated.webp";
 
@@ -99,7 +101,7 @@ export function HomeHero() {
         className={clsx(styles.background, styles.darkBackground)}
       />
       <HeroBackground sources={{ light: lightImage.src, dark: darkImage.src, noise: noiseImage.src }} />
-      <HeroDither sources={{ light: lightImage, dark: darkImage }} />
+      <HeroDither sources={{ light: lightSmoothImage.src, dark: darkSmoothImage.src }} sourceWidth={lightImage.width} />
       <div data-page-motion-intro="immediate" className={clsx(styles.availability, "inline-flex items-center rounded-full bg-foreground/8 py-1.5 text-xs font-semibold")}>
         <span className="text-foreground">{home.hero.availability.status}</span>
         <span className="font-normal text-muted-foreground">

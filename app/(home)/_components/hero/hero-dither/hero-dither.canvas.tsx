@@ -30,5 +30,5 @@ export function HeroDitherCanvas({ sources, sourceWidth }: { sources: { light: s
     };
   }, [light, dark, sourceWidth]);
 
-  return <canvas aria-hidden="true" ref={canvasRef} className={styles.canvas} data-dither-state="off" />;
+  return <canvas aria-hidden="true" ref={canvasRef} className={styles.canvas} data-dither-state="off" data-opening-pending="" />;
 }

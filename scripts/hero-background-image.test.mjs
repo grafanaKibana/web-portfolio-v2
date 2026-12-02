@@ -8,6 +8,7 @@ import {
   encodeHeroFade,
   encodeStillImage,
   quantizeRgba,
+  reduceField,
   StillCanvas,
 } from "./hero-background-image.mjs";
 
@@ -125,4 +126,16 @@ test("lossless WebP preserves every generated RGB byte", async () => {
   const decoded = await sharp(encoded).removeAlpha().raw().toBuffer();
 
   assert.deepEqual(decoded, Buffer.from(expected));
+});
+
+test("field reduction averages whole blocks into opaque RGB", () => {
+  const width = 8;
+  const height = 4;
+  const pixels = new Float32Array(width * height * 4);
+  for (let index = 0; index < width * height; index += 1) pixels.set([index % width < 4 ? 10 : 200, 40.4, index, 255], index * 4);
+  const reduced = reduceField(pixels, width, height, 4);
+  assert.deepEqual([reduced.width, reduced.height, reduced.pixels.length], [2, 1, 6]);
+  assert.deepEqual([...reduced.pixels.slice(0, 2)], [10, 40]);
+  assert.deepEqual([...reduced.pixels.slice(3, 5)], [200, 40]);
+  assert.equal(reduced.pixels[2], Math.round((0 + 1 + 2 + 3 + 8 + 9 + 10 + 11 + 16 + 17 + 18 + 19 + 24 + 25 + 26 + 27) / 16));
 });

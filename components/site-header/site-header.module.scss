@@ -76,9 +76,9 @@
   }
 }
 
-/* Over the dithered hero, translucent hover surfaces on header controls frost the marks behind them. */
+/* Over the dithered hero, translucent hover surfaces on header controls blur the marks behind them; a light radius keeps them visibly out of focus. */
 :global(html[data-hero-dither-bell]) .header [data-slot="button"]:hover {
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(1.25px);
 
   @media (prefers-reduced-transparency: reduce) {
     backdrop-filter: none;

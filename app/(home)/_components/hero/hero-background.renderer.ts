@@ -111,8 +111,13 @@ export class HeroBackgroundRenderer {
     image.decoding = "async";
     image.src = source;
     await image.decode();
-    // Uploading an image element makes WebGL decode it again on every draw; a bitmap is decoded once and uploads as a copy.
-    return typeof createImageBitmap === "function" ? createImageBitmap(image, { premultiplyAlpha: "none" }).catch(() => image) : image;
+    if (typeof createImageBitmap !== "function") return image;
+    // Uploading an image element decodes it again on the main thread, and so does converting it; the cached bytes decode off it instead.
+    try {
+      return await createImageBitmap(await (await fetch(source)).blob(), { premultiplyAlpha: "none" });
+    } catch {
+      return image;
+    }
   }
 
   /**
@@ -193,7 +198,8 @@ export class HeroBackgroundRenderer {
   private color(value: string): Float32Array {
     const sample = document.createElement("canvas");
     sample.width = sample.height = 1;
-    const context = sample.getContext("2d");
+    // A CPU-backed canvas reads its pixel back without a synchronous round trip to the GPU.
+    const context = sample.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("Hero color conversion unavailable");
     context.fillStyle = value.trim();
     context.fillRect(0, 0, 1, 1);

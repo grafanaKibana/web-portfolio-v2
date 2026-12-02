@@ -405,15 +405,32 @@ $hero-action-nest-tip-radius: 0.125rem;
   to { opacity: 1; }
 }
 
+$hero-exit-mask: linear-gradient(
+  to bottom,
+  transparent calc(var(--hero-exit) - var(--hero-exit-length)),
+  rgb(0 0 0 / 16%) calc(var(--hero-exit) - 0.75 * var(--hero-exit-length)),
+  rgb(0 0 0 / 50%) calc(var(--hero-exit) - 0.5 * var(--hero-exit-length)),
+  rgb(0 0 0 / 84%) calc(var(--hero-exit) - 0.25 * var(--hero-exit-length)),
+  #000 var(--hero-exit)
+);
+
 @property --hero-exit {
   syntax: "<length-percentage>";
   inherits: false;
   initial-value: 0%;
 }
 
+/* Only the switch rides on the animation, so a block at rest has no mask: a mask would cut everything inside it off from the page behind, and backdrop blurs there would have nothing to blur. */
 @keyframes hero-exit {
-  from { --hero-exit: 0%; }
-  to { --hero-exit: 100%; }
+  from {
+    --hero-exit: 0%;
+    --hero-exit-active: linear-gradient(#000, #000);
+  }
+
+  to {
+    --hero-exit: 100%;
+    --hero-exit-active: linear-gradient(#000, #000);
+  }
 }
 
 /* Each block eases out from just below the header to its top edge as it scrolls beneath, so the header blur softens a fade instead of smearing full-strength text. */
@@ -424,18 +441,17 @@ $hero-action-nest-tip-radius: 0.125rem;
 
     animation:
       hero-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards,
-      hero-exit linear both;
+      hero-exit linear forwards;
     animation-timeline: auto, view(block var(--hero-exit-start) 0);
     animation-range: normal, exit;
     animation-delay: var(--hero-reveal-delay, 40ms), 0s;
-    mask-image: linear-gradient(
-      to bottom,
-      transparent calc(var(--hero-exit) - var(--hero-exit-length)),
-      rgb(0 0 0 / 16%) calc(var(--hero-exit) - 0.75 * var(--hero-exit-length)),
-      rgb(0 0 0 / 50%) calc(var(--hero-exit) - 0.5 * var(--hero-exit-length)),
-      rgb(0 0 0 / 84%) calc(var(--hero-exit) - 0.25 * var(--hero-exit-length)),
-      #000 var(--hero-exit)
-    );
+
+    // Outside the exit range the switch is invalid, which voids the whole mask; inside it is an opaque layer that leaves the fade unchanged.
+    --hero-exit-active: initial;
+    --hero-exit-mask: var(--hero-exit-active), #{$hero-exit-mask};
+
+    mask-image: var(--hero-exit-mask, none);
+    mask-composite: intersect;
     mask-clip: no-clip;
   }
 }
@@ -448,45 +464,29 @@ $hero-action-nest-tip-radius: 0.125rem;
   }
 }
 
-/* Frosted glass over the dither: the blur alone turns fine marks into a flat fill, so a light edge, lift, and shadow make the glass legible. */
-@mixin frosted-glass($outline: true) {
-  backdrop-filter: blur(12px) saturate(1.8) brightness(1.08);
+/* A stronger blur would average the fine marks into a flat fill that reads as no blur at all; this radius leaves them visibly out of focus. */
+$dither-frost: blur(1.25px);
 
-  @if $outline {
-    box-shadow:
-      inset 0 1px 0 color-mix(in oklab, white 22%, transparent),
-      inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent),
-      0 8px 24px -14px rgb(0 0 0 / 45%);
-  } @else {
-    box-shadow: inset 0 1px 0 color-mix(in oklab, white 22%, transparent);
-  }
-}
-
-/* While the dither overlay draws the field, translucent hero surfaces frost the marks behind them, hovered buttons included. */
+/* While the dither overlay draws the field, translucent hero surfaces blur the marks behind them, as the header does. */
 .hero:has(> [data-dither-state="ready"]) {
   .availability,
-  .jumpLink:hover {
-    @include frosted-glass;
-  }
-
+  .jumpLink:hover,
   .primaryActions :is(a, button):hover {
-    backdrop-filter: blur(12px) saturate(1.8);
+    backdrop-filter: $dither-frost;
   }
 
-  /* Wide layouts paint the jump links' hover surface on a nested-mask pseudo-element, so the frost follows that shape. */
+  /* Wide layouts paint the jump links' hover surface on a nested-mask pseudo-element, so the blur follows that shape. */
   @media (min-width: 48rem) {
     .jumpLink:hover {
-      box-shadow: none;
       backdrop-filter: none;
     }
 
-    // The nested mask clips any ring or outer shadow, and an idle surface needs no filter.
     .jumpLink:hover::before {
-      @include frosted-glass($outline: false);
+      backdrop-filter: $dither-frost;
     }
   }
 
-  /* A negated query would hide the frost from browsers that do not know this preference, so only an explicit request removes it. */
+  /* A negated query would hide the blur from browsers that do not know this preference, so only an explicit request removes it. */
   @media (prefers-reduced-transparency: reduce) {
     .availability,
     .jumpLink:hover,
