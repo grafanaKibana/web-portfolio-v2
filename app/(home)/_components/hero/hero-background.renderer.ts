@@ -49,7 +49,8 @@ export class HeroBackgroundRenderer {
     this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
     this.releaseResources();
-    this.context?.getExtension("WEBGL_lose_context")?.loseContext();
+    // A canvas still in the document is being remounted (React development double effects) and reuses this context.
+    if (!this.canvas.isConnected) this.context?.getExtension("WEBGL_lose_context")?.loseContext();
     this.context = null;
     this.field = null;
     this.grain = null;
