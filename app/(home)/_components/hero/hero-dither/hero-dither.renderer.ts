@@ -4,6 +4,9 @@ import { composeDitherShader, heroDitherVertexShader } from "./hero-dither.shade
 import type { DitherPreset } from "@/lib/dither/dither-preset";
 import { observeDarkTheme } from "@/lib/dither/dither";
 
+/** Renderer names of CPU rasterizers that run WebGL in software. */
+const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software|basic render/i;
+
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 
@@ -160,12 +163,17 @@ export class HeroDitherRenderer {
   /**
    * Creates the WebGL2 context once.
    * @returns The overlay context.
-   * @throws When WebGL2 is unavailable.
+   * @throws When hardware-accelerated WebGL2 is unavailable.
    */
   private context() {
     if (this.gl && !this.gl.isContextLost()) return this.gl;
-    const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true });
-    if (!gl) throw new Error("Dither preview requires WebGL2");
+    // Software rendering would run the full-frame shader on the CPU, so those devices keep the static field instead.
+    const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true });
+    if (!gl) throw new Error("Hero dither requires hardware-accelerated WebGL2");
+    const debug = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "";
+    // Headless and blocklisted browsers can hand out software renderers without flagging the caveat.
+    if (SOFTWARE_RENDERER.test(renderer)) throw new Error("Hero dither requires hardware-accelerated WebGL2");
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
     this.gl = gl;
     return gl;
