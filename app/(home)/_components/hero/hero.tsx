@@ -99,7 +99,7 @@ export function HomeHero() {
         className={clsx(styles.background, styles.darkBackground)}
       />
       <HeroBackground sources={{ light: lightImage.src, dark: darkImage.src, noise: noiseImage.src }} />
-      <HeroDither sources={{ light: lightImage.src, dark: darkImage.src }} />
+      <HeroDither sources={{ light: lightImage, dark: darkImage }} />
       <div data-page-motion-intro="immediate" className={clsx(styles.availability, "inline-flex items-center rounded-full bg-foreground/8 py-1.5 text-xs font-semibold")}>
         <span className="text-foreground">{home.hero.availability.status}</span>
         <span className="font-normal text-muted-foreground">

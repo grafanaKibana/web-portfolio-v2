@@ -2,6 +2,14 @@ import { createHeroDither, resolveHeroCover, resolveHeroRaster } from "./hero-ba
 import type { HeroBackgroundResources, HeroBackgroundSources } from "./hero-background.models";
 import { heroFragmentShader, heroVertexShader } from "./hero-background.shader";
 
+/**
+ * Frees a decoded bitmap's pixels once nothing will upload it again; image elements are left to the browser.
+ * @param image - Pending or settled decode.
+ */
+function release(image: Promise<ImageBitmap | HTMLImageElement>) {
+  void image.then((decoded) => { if (decoded instanceof ImageBitmap) decoded.close(); }, () => undefined);
+}
+
 /** Draws the approved static layers in float before rounding once at physical output pixels. */
 export class HeroBackgroundRenderer {
   private context: WebGLRenderingContext | null = null;
@@ -52,6 +60,8 @@ export class HeroBackgroundRenderer {
     // A canvas still in the document is being remounted (React development double effects) and reuses this context.
     if (!this.canvas.isConnected) this.context?.getExtension("WEBGL_lose_context")?.loseContext();
     this.context = null;
+    if (this.field) release(this.field.image);
+    if (this.grain) release(this.grain);
     this.field = null;
     this.grain = null;
   }
@@ -102,7 +112,7 @@ export class HeroBackgroundRenderer {
     image.src = source;
     await image.decode();
     // Uploading an image element makes WebGL decode it again on every draw; a bitmap is decoded once and uploads as a copy.
-    return createImageBitmap(image, { premultiplyAlpha: "none" }).catch(() => image);
+    return typeof createImageBitmap === "function" ? createImageBitmap(image, { premultiplyAlpha: "none" }).catch(() => image) : image;
   }
 
   /**
@@ -198,7 +208,10 @@ export class HeroBackgroundRenderer {
     const source = this.theme === "dark" ? this.sources.dark : this.sources.light;
     try {
       this.resources ??= this.initialize();
-      if (this.field?.source !== source) this.field = { source, image: this.decode(source) };
+      if (this.field?.source !== source) {
+        if (this.field) release(this.field.image);
+        this.field = { source, image: this.decode(source) };
+      }
       this.grain ??= this.decode(this.sources.noise);
       const [field, grain] = await Promise.all([this.field.image, this.grain]);
       if (generation !== this.generation) return;

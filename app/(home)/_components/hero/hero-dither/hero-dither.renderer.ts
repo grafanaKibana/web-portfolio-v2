@@ -12,8 +12,8 @@ const MAX_SCALE = 2;
 
 /** Field width the overlay decodes to; it only ever samples the field heavily smoothed, so a quarter of the source is indistinguishable. */
 const FIELD_WIDTH = 960;
-/** Field width whose top mip level matches the smoothing the shader samples at. */
-const SMOOTHED_WIDTH = 680;
+/** Mip bias that smooths the original field enough to hide its baked grain between marks. */
+const SOURCE_FIELD_BIAS = 2.5;
 
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
@@ -24,6 +24,8 @@ type Field = { source: string; texture: WebGLTexture; width: number; height: num
 /** Local field images and palettes for both color themes. */
 export type HeroDitherInputs = {
   sources: { light: string; dark: string };
+  /** Width of the original field images, which the smoothing is tuned against. */
+  sourceWidth: number;
   palettes: { light: readonly string[]; dark: readonly string[] };
 };
 
@@ -33,6 +35,7 @@ export class HeroDitherRenderer {
   private field: Field | null = null;
   private preset: DitherPreset | null = null;
   private readonly programs = new Map<string, WebGLProgram>();
+  private readonly compiling = new Map<string, Promise<WebGLProgram>>();
   private readonly locations = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
   private limits: readonly [number, readonly [number, number]] | null = null;
   private readonly textures = new Map<string, WebGLTexture>();
@@ -202,32 +205,53 @@ export class HeroDitherRenderer {
   }
 
   /**
-   * Compiles, or reuses, the program built around a preset's marks, letting the driver compile off the main thread where it can.
+   * Compiles, or reuses, the program built around a preset's marks; one compile per preset is shared by overlapping updates.
    * @param gl - Overlay context.
    * @param preset - Preset whose shader to build.
    * @returns The linked program.
-   * @throws When the shader fails to compile or link.
+   * @throws When the shader fails to compile or link, or the context is lost meanwhile.
    */
-  private async program(gl: WebGL2RenderingContext, preset: DitherPreset) {
-    const cached = this.programs.get(preset.id);
-    if (cached) return cached;
+  private program(gl: WebGL2RenderingContext, preset: DitherPreset) {
+    let pending = this.compiling.get(preset.id);
+    if (!pending) {
+      pending = this.compile(gl, preset);
+      this.compiling.set(preset.id, pending);
+      pending.catch(() => { this.compiling.delete(preset.id); });
+    }
+    return pending;
+  }
+
+  /**
+   * Compiles and links a preset's program, letting the driver compile off the main thread where it can.
+   * @param gl - Overlay context.
+   * @param preset - Preset whose shader to build.
+   * @returns The linked program.
+   * @throws When the shader fails to compile or link, or the context is lost meanwhile.
+   */
+  private async compile(gl: WebGL2RenderingContext, preset: DitherPreset) {
     const program = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, heroDitherVertexShader], [gl.FRAGMENT_SHADER, composeDitherShader(preset.shader)]] as const) {
+    const shaders = ([[gl.VERTEX_SHADER, heroDitherVertexShader], [gl.FRAGMENT_SHADER, composeDitherShader(preset.shader)]] as const).map(([type, source]) => {
       const shader = gl.createShader(type);
       if (!shader) throw new Error("Dither shader unavailable");
       gl.shaderSource(shader, source);
       gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || "Dither shader compilation failed");
       gl.attachShader(program, shader);
-      gl.deleteShader(shader);
-    }
+      return shader;
+    });
     gl.linkProgram(program);
-    // Asking for the link status straight away would block until compilation finishes; the extension lets frames keep painting meanwhile.
+    // Reading any status straight away would block until compilation finishes; the extension lets frames keep painting meanwhile.
     const parallel = gl.getExtension("KHR_parallel_shader_compile");
-    while (parallel && !gl.isContextLost() && !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) {
+    while (parallel && !gl.isContextLost() && gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR) === false) {
       await new Promise((resolve) => { window.requestAnimationFrame(resolve); });
     }
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error("Dither shader linking failed");
+    if (gl.isContextLost()) throw new Error("Dither context lost while compiling");
+    const linked = Boolean(gl.getProgramParameter(program, gl.LINK_STATUS));
+    const log = linked ? "" : shaders.map((shader) => gl.getShaderInfoLog(shader) ?? "").join("\n").trim();
+    shaders.forEach((shader) => { gl.deleteShader(shader); });
+    if (!linked) {
+      gl.deleteProgram(program);
+      throw new Error(log || "Dither shader linking failed");
+    }
     this.programs.set(preset.id, program);
     return program;
   }
@@ -253,26 +277,39 @@ export class HeroDitherRenderer {
   }
 
   /**
-   * Uploads a field image and measures its tone span after the veil, unless a newer update superseded this one.
+   * Fetches and decodes a field image off the main thread, then installs it unless a newer update superseded this one.
    * @param gl - Overlay context.
    * @param source - Local field image URL.
    * @param generation - Update that requested the field.
    * @throws When the field cannot be sampled.
    */
   private async loadField(gl: WebGL2RenderingContext, source: string, generation: number) {
-    // Bitmaps decode, and shrink, off the main thread; a full-size image would decode and upload synchronously.
-    const blob = await (await fetch(source)).blob();
+    // Bitmaps decode, and shrink, off the main thread; a full-size image would decode and upload synchronously. The optimizer serves WebP only when asked.
+    const response = await fetch(source, { headers: { Accept: "image/avif,image/webp,*/*" } });
+    if (!response.ok) throw new Error(`Field request failed with ${String(response.status)}`);
+    const blob = await response.blob();
     const [image, small] = await Promise.all([
       createImageBitmap(blob, { resizeWidth: FIELD_WIDTH, resizeQuality: "high" }),
       createImageBitmap(blob, { resizeWidth: 96, resizeHeight: 63, resizeQuality: "medium" }),
     ]);
-    if (generation !== this.generation || gl.isContextLost()) {
+    try {
+      if (generation !== this.generation || gl.isContextLost()) return;
+      this.sampleField(gl, source, image, small);
+    } finally {
       image.close();
       small.close();
-      return;
     }
-    if (this.field) gl.deleteTexture(this.field.texture);
-    const texture = this.upload(gl, 0, image);
+  }
+
+  /**
+   * Uploads a decoded field and measures its tone span after the veil, replacing the previous field only once the new one is complete.
+   * @param gl - Overlay context.
+   * @param source - Field URL the bitmaps came from.
+   * @param image - Field to upload.
+   * @param small - Tiny copy for tone sampling.
+   * @throws When the field cannot be sampled.
+   */
+  private sampleField(gl: WebGL2RenderingContext, source: string, image: ImageBitmap, small: ImageBitmap) {
     const sample = document.createElement("canvas");
     sample.width = 96;
     sample.height = 63;
@@ -290,10 +327,11 @@ export class HeroDitherRenderer {
       }) as unknown as Rgb;
       lumas.push(lumaOf(pixel));
     }
-    // Browsers that ignore the resize options decode at full size, so the smoothing follows the width actually decoded.
-    this.field = { source, texture, width: image.width, height: image.height, bias: Math.max(0, Math.log2(image.width / SMOOTHED_WIDTH)), luma: resolveLumaRange(lumas, this.colorTheme) };
-    image.close();
-    small.close();
+    // The bias adds to the on-screen level of detail, so a smaller texture needs more of it to keep the original footprint; browsers that ignore the resize options decode at full size.
+    const bias = SOURCE_FIELD_BIAS + Math.log2(this.inputs.sourceWidth / image.width);
+    const texture = this.upload(gl, 0, image);
+    if (this.field) gl.deleteTexture(this.field.texture);
+    this.field = { source, texture, width: image.width, height: image.height, bias, luma: resolveLumaRange(lumas, this.colorTheme) };
   }
 
   /**
@@ -420,6 +458,7 @@ export class HeroDitherRenderer {
     this.field = null;
     this.textures.clear();
     this.programs.clear();
+    this.compiling.clear();
     this.locations.clear();
     this.limits = null;
   }

@@ -449,12 +449,17 @@ $hero-action-nest-tip-radius: 0.125rem;
 }
 
 /* Frosted glass over the dither: the blur alone turns fine marks into a flat fill, so a light edge, lift, and shadow make the glass legible. */
-@mixin frosted-glass {
+@mixin frosted-glass($outline: true) {
   backdrop-filter: blur(12px) saturate(1.8) brightness(1.08);
-  box-shadow:
-    inset 0 1px 0 color-mix(in oklab, white 22%, transparent),
-    inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent),
-    0 8px 24px -14px rgb(0 0 0 / 45%);
+
+  @if $outline {
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklab, white 22%, transparent),
+      inset 0 0 0 1px color-mix(in oklab, var(--foreground) 12%, transparent),
+      0 8px 24px -14px rgb(0 0 0 / 45%);
+  } @else {
+    box-shadow: inset 0 1px 0 color-mix(in oklab, white 22%, transparent);
+  }
 }
 
 /* While the dither overlay draws the field, translucent hero surfaces frost the marks behind them, hovered buttons included. */
@@ -475,8 +480,9 @@ $hero-action-nest-tip-radius: 0.125rem;
       backdrop-filter: none;
     }
 
-    .jumpLink::before {
-      @include frosted-glass;
+    // The nested mask clips any ring or outer shadow, and an idle surface needs no filter.
+    .jumpLink:hover::before {
+      @include frosted-glass($outline: false);
     }
   }
 
@@ -484,7 +490,7 @@ $hero-action-nest-tip-radius: 0.125rem;
   @media (prefers-reduced-transparency: reduce) {
     .availability,
     .jumpLink:hover,
-    .jumpLink::before,
+    .jumpLink:hover::before,
     .primaryActions :is(a, button):hover {
       backdrop-filter: none;
     }
