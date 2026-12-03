@@ -72,7 +72,7 @@ $hero-action-nest-tip-radius: 0.125rem;
 .hero > .background {
   --hero-veil-color: color-mix(in srgb, var(--hero-surface) calc(var(--hero-veil) * 100%), transparent);
 
-  background-image: linear-gradient(var(--hero-veil-color), var(--hero-veil-color)), var(--hero-standby, var(--hero-image));
+  background-image: linear-gradient(var(--hero-veil-color), var(--hero-veil-color)), var(--hero-standby-field, var(--hero-image));
   background-position: center;
   background-size: cover;
 
@@ -80,7 +80,7 @@ $hero-action-nest-tip-radius: 0.125rem;
     position: absolute;
     z-index: 2;
     inset: 0;
-    background-image: var(--hero-standby, var(--hero-noise-image));
+    background-image: var(--hero-standby-grain, var(--hero-noise-image));
     background-size: 256px 256px;
     image-rendering: pixelated;
     mix-blend-mode: overlay;
@@ -96,7 +96,7 @@ $hero-action-nest-tip-radius: 0.125rem;
     image-rendering: pixelated;
 
     // Dither only the opaque page-color overlay; masking the entire field quantizes its colors into horizontal bands.
-    mask-image: var(--hero-standby, var(--hero-fade-image));
+    mask-image: var(--hero-standby-fade, var(--hero-fade-image));
     mask-size: 128px 100%;
     mask-repeat: repeat-x;
     content: "";
@@ -105,6 +105,7 @@ $hero-action-nest-tip-radius: 0.125rem;
 
 .lightBackground {
   --hero-image: var(--hero-light-image);
+  --hero-compact-image: var(--hero-light-compact-image);
 
   :global(.dark) & {
     display: none;
@@ -113,6 +114,7 @@ $hero-action-nest-tip-radius: 0.125rem;
 
 .darkBackground {
   --hero-image: var(--hero-dark-image);
+  --hero-compact-image: var(--hero-dark-compact-image);
 
   display: none;
 
@@ -121,27 +123,34 @@ $hero-action-nest-tip-radius: 0.125rem;
   }
 }
 
-/* The full-size field is megabytes to fetch and takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it; where a dither overlay is about to redraw the whole field, the field and its textures are neither requested nor painted. Without scripting, or once the overlay gives up, they load and paint as usual, and they return by themselves if the overlay never starts. */
+/* The full-size field is megabytes to fetch and takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it. Where a dither overlay is about to redraw the field, the fallback paints the overlay's own compact field instead, with a smooth fade and no grain, so the still field is there from the first paint and the marks develop over it; once they cover it, it stops painting. Without scripting, or once the overlay gives up, the full-size field and its textures load and paint as usual, and they return by themselves if the overlay never starts. */
 @media (scripting: enabled) {
-  .hero:has(> canvas[data-dither-state="off"]) > .background {
-    --hero-standby: none;
+  .hero:has(> canvas[data-dither-state="off"]) > .background,
+  .hero:has(> canvas[data-dither-state="ready"]) > .background {
+    --hero-standby-field: var(--hero-compact-image);
+    --hero-standby-grain: none;
+    --hero-standby-fade: var(--hero-fade-gradient);
+  }
 
-    visibility: hidden;
+  .hero:has(> canvas[data-dither-state="off"]) > .background {
     animation: hero-field-standby 0s 4s forwards;
   }
 
-  .hero:has(> canvas[data-dither-state="ready"]) > .background {
-    --hero-standby: none;
-
+  .hero:has(> canvas[data-dither-state="ready"][data-dither-settled]) > .background {
     visibility: hidden;
+
+    /* With reduced motion the overlay fades in whole, and the still field stays until that fade ends. */
+    @media (prefers-reduced-motion: reduce) {
+      transition: visibility 0s 320ms;
+    }
   }
 }
 
 @keyframes hero-field-standby {
   to {
-    --hero-standby: initial;
-
-    visibility: visible;
+    --hero-standby-field: initial;
+    --hero-standby-grain: initial;
+    --hero-standby-fade: initial;
   }
 }
 

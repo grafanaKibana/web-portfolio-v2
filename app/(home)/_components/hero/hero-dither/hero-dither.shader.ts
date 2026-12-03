@@ -100,12 +100,13 @@ void main() {
   vec3 dithered = mix(low, high, on);
   if (u_thin == 0) dithered = mix(dithered, settled, fade);
   vec3 result = mix(settled, dithered, u_strength);
-  // While arriving, the field develops out of the page color cell by cell in dither order, starting where its ink is densest.
+  // While arriving, the marks develop cell by cell in dither order, starting where the ink is densest; the still field beneath shows through the cells yet to come.
+  float shown = 1.0;
   if (u_arrival < 1.0) {
     ivec2 cell = ivec2(floor(pixel / u_cell));
     float lead = inkAt((vec2(cell) + 0.5) * u_cell);
-    result = mix(u_pageColor, result, step(bayer(cell), u_arrival * 2.0 - 1.0 + sqrt(lead)));
+    shown = step(bayer(cell), u_arrival * 2.0 - 1.0 + sqrt(lead));
   }
-  color = vec4(result, 1.0);
+  color = vec4(result * shown, shown);
 }`;
 }

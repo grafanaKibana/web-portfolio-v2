@@ -17,7 +17,7 @@ import { DescriptorRotation } from "./descriptor-rotation/descriptor-rotation";
 import { HeroBackground } from "./hero-background";
 import { HeroDither } from "./hero-dither/hero-dither";
 import styles from "./hero.module.scss";
-import { heroContrast, heroNoise } from "./hero-background.config";
+import { heroContrast, heroFadeStops, heroNoise } from "./hero-background.config";
 import lightImage from "./hero-light.generated.webp";
 import lightSmoothImage from "./hero-light-smooth.generated.webp";
 import darkImage from "./hero-dark.generated.webp";
@@ -39,6 +39,9 @@ const heroColors = {
   "--hero-dark-veil": heroContrast.dark.veilOpacity,
   "--hero-light-image": `url("${lightImage.src}")`,
   "--hero-dark-image": `url("${darkImage.src}")`,
+  "--hero-light-compact-image": `url("${lightSmoothImage.src}")`,
+  "--hero-dark-compact-image": `url("${darkSmoothImage.src}")`,
+  "--hero-fade-gradient": `linear-gradient(${heroFadeStops.map(([position, opacity]) => `rgb(0 0 0 / ${opacity.toFixed(2)}) ${(position * 100).toFixed(0)}%`).join(", ")})`,
   "--hero-noise-image": `url("${noiseImage.src}")`,
   "--hero-fade-image": `url("${fadeImage.src}")`,
   "--hero-light-noise-opacity": heroNoise.light / 200,

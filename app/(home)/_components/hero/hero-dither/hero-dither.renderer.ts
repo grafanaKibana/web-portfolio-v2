@@ -12,8 +12,8 @@ const SOURCE_FIELD_BIAS = 2.5;
 
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
-/** Time the field takes to develop out of the page color when it first appears. */
-const ARRIVAL_MS = 800;
+/** Time the marks take to develop over the still field when the overlay first appears. */
+const ARRIVAL_MS = 1200;
 
 /** Tone samples are taken at this size; the field is smooth enough that a few thousand pixels describe its range. */
 const SAMPLE_SIZE = [96, 63] as const;
@@ -58,7 +58,7 @@ export class HeroDitherRenderer {
   private lastFrame = 0;
   private resized = false;
   private visible = true;
-  /** When the field began to develop; null until the opening splash has cleared it. */
+  /** When the marks began to develop; null until the opening splash has cleared the field. */
   private arrivalStart: number | null = null;
   private arrived = false;
   private disposed = false;
@@ -146,7 +146,7 @@ export class HeroDitherRenderer {
     return this.preset !== null && !this.reducedMotion.matches && !document.hidden && this.visible && (!this.arrived || this.preset.tone.tide.amount > 0);
   }
 
-  /** @returns Whether the field is still developing out of the page color. */
+  /** @returns Whether the marks are still developing over the still field. */
   private arriving() {
     return this.arrivalStart !== null && !this.arrived;
   }
@@ -164,7 +164,7 @@ export class HeroDitherRenderer {
   /**
    * Advances the one-time arrival, which starts once the field is in the open and which reduced motion skips for good.
    * @param now - Frame timestamp in milliseconds.
-   * @returns Eased progress from the page color to the finished field.
+   * @returns Eased progress from the still field to the finished marks.
    */
   private arrival(now: number) {
     if (this.reducedMotion.matches) this.arrived = true;
@@ -250,7 +250,7 @@ export class HeroDitherRenderer {
   private context() {
     if (this.gl && !this.gl.isContextLost()) return this.gl;
     // Software rendering would run the full-frame shader on the CPU, so those devices keep the static field instead.
-    const gl = this.canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true });
+    const gl = this.canvas.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: true });
     if (!gl) throw new Error("Hero dither requires hardware-accelerated WebGL2");
     const debug = gl.getExtension("WEBGL_debug_renderer_info");
     const renderer = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : "";
@@ -512,6 +512,8 @@ export class HeroDitherRenderer {
     gl.uniform1f(uniform("u_time"), now / 1000 * tone.tide.speed);
     gl.uniform1f(uniform("u_tide"), moving ? tone.tide.amount : 0);
     gl.uniform1f(uniform("u_arrival"), this.arrival(now));
+    // Once every cell is drawn the canvas is opaque, and the still field beneath it can stop painting.
+    this.canvas.toggleAttribute("data-dither-settled", this.arrived);
     for (const [name, value] of Object.entries(preset.uniforms(moving))) gl.uniform1f(uniform(name), value);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;

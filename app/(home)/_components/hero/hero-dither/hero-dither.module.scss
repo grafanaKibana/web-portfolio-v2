@@ -17,7 +17,7 @@
     image-rendering: pixelated;
   }
 
-  /* The field develops out of the page color inside the canvas; with reduced motion it fades in whole instead. */
+  /* The marks develop over the still field inside the canvas; with reduced motion the finished field fades in whole instead. */
   @media (prefers-reduced-motion: reduce) {
     transition: opacity 320ms ease-in-out;
   }
