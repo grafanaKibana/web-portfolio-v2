@@ -436,7 +436,8 @@ $hero-exit-mask: linear-gradient(
 /* Each block eases out from just below the header to its top edge as it scrolls beneath, so the header blur softens a fade instead of smearing full-strength text. */
 @supports (animation-timeline: view()) {
   .hero > [data-page-motion-intro="immediate"] {
-    --hero-exit-start: calc(1.5 * (var(--site-header-top) + var(--site-header-height)));
+    /* The fade line stays above where the first block rests, the header's height plus the hero's top padding. A short or zoomed window pulls the content up to that floor, and a block already past the line would be masked at rest, which removes its backdrop blur. */
+    --hero-exit-start: min(1.5 * (var(--site-header-top) + var(--site-header-height)), var(--site-header-height) + 2rem - 1px);
     --hero-exit-length: calc(0.9 * var(--hero-exit-start));
 
     animation:
@@ -467,8 +468,8 @@ $hero-exit-mask: linear-gradient(
 /* A stronger blur would average the fine marks into a flat fill that reads as no blur at all; this radius leaves them visibly out of focus. */
 $dither-frost: blur(1.25px);
 
-/* While the dither overlay draws the field, translucent hero surfaces blur the marks behind them, as the header does. */
-.hero:has(> [data-dither-state="ready"]) {
+/* While the dither overlay draws the field, translucent hero surfaces blur the marks behind them, as the header does. The rule holds through the overlay's loading too, where it has nothing to soften, so the blur never drops out and returns. */
+.hero:has(> [data-dither-state]:not([data-dither-state="fallback"])) {
   .availability,
   .jumpLink:hover,
   .primaryActions :is(a, button):hover {

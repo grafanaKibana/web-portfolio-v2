@@ -27,6 +27,7 @@ export function resolveHeroCover(
  * @param dpr - Current device pixel ratio.
  * @param maxSize - Maximum supported renderbuffer dimension.
  * @param maxViewport - Maximum supported viewport width and height.
+ * @param maxPixels - Pixel budget of the framebuffer.
  * @returns Native framebuffer dimensions, or null when native rendering exceeds a limit.
  */
 export function resolveHeroRaster(
@@ -35,6 +36,7 @@ export function resolveHeroRaster(
   dpr: number,
   maxSize: number,
   maxViewport: readonly [number, number],
+  maxPixels = MAX_HERO_PIXELS,
 ): { width: number; height: number; pixelRatio: number } | null {
   if (![cssWidth, cssHeight, dpr, maxSize, ...maxViewport].every(Number.isFinite)
     || cssWidth <= 0 || cssHeight <= 0 || dpr <= 0 || maxSize <= 0
@@ -44,7 +46,7 @@ export function resolveHeroRaster(
   const height = Math.round(cssHeight * dpr);
   if (width < 1 || height < 1 || width > maxSize || height > maxSize
     || width > maxViewport[0] || height > maxViewport[1]
-    || width * height > MAX_HERO_PIXELS) return null;
+    || width * height > maxPixels) return null;
 
   return { width, height, pixelRatio: width / cssWidth };
 }
