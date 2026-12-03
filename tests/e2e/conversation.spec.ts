@@ -245,38 +245,46 @@ type EntryResizeWindow = Window & { entryResizeSample?: Promise<EntryResizeSampl
  * @returns Mid-transition paint and control geometry.
  */
 async function sampleEntryResize(field: Locator, trigger: () => Promise<void>): Promise<EntryResizeSample> {
-  // Arming returns before the trigger is sent, so a slow run can neither miss a short transition nor give up before a late one.
+  // Arming returns before the trigger is sent, so a slow run cannot send it ahead of the watch.
   await field.evaluate((element) => {
     const paint = element.querySelector<HTMLElement>("[data-composer-surface]");
     const controls = element.querySelector<HTMLElement>("[data-composer-content]");
     if (!paint || !controls) throw new Error("Expected separate field paint and controls.");
-    /** Waits for the width transition, holds every entry animation at its midpoint, and measures.
-     * @returns Mid-transition paint and control geometry.
-     */
-    const watch = async (): Promise<EntryResizeSample> => {
+    const entry = element.closest("[data-edge-entry]") ?? element;
+    const sample = new Promise<EntryResizeSample>((resolve, reject) => {
       const deadline = performance.now() + 5_000;
-      while (performance.now() < deadline) {
+      /** Holds every entry animation at the width transition's midpoint and measures, once that transition exists.
+       * @returns Whether the transition was found and measured.
+       */
+      const capture = () => {
         const animation = paint.getAnimations().find(({ effect, playState }) => playState !== "finished"
           && effect instanceof KeyframeEffect && effect.getKeyframes().some((keyframe) => keyframe.width !== undefined));
-        if (animation?.effect) {
-          const entry = element.closest("[data-edge-entry]") ?? element;
-          for (const current of entry.getAnimations({ subtree: true })) {
-            current.pause();
-            current.currentTime = Number(animation.effect.getTiming().duration) / 2;
-          }
-          return { width: paint.getBoundingClientRect().width, height: paint.getBoundingClientRect().height,
-            fullWidth: element.getBoundingClientRect().width, fullHeight: element.getBoundingClientRect().height,
-            clip: getComputedStyle(element).clipPath, controlsWidth: controls.getBoundingClientRect().width, controlsOpacity: Number(getComputedStyle(controls).opacity),
-            accent: getComputedStyle(paint.querySelector("[data-composer-accent]") ?? paint).opacity };
+        if (!animation?.effect) return false;
+        observer.disconnect();
+        for (const current of entry.getAnimations({ subtree: true })) {
+          current.pause();
+          current.currentTime = Number(animation.effect.getTiming().duration) / 2;
         }
-        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); });
-      }
-      const entry = element.closest("[data-edge-entry]") ?? element;
-      throw new Error(`Expected an active field width transition; entry revealed: ${String(entry.getAttribute("data-entry-revealed"))}, hovered: ${String(entry.matches(":hover"))}, `
-        + `hover media: ${String(matchMedia("(hover: hover)").matches)}, reduced motion: ${String(matchMedia("(prefers-reduced-motion: reduce)").matches)}, `
-        + `paint ${String(Math.round(paint.getBoundingClientRect().width))} of ${String(Math.round(element.getBoundingClientRect().width))}px, animations: ${String(entry.getAnimations({ subtree: true }).length)}.`);
-    };
-    const sample = watch();
+        resolve({ width: paint.getBoundingClientRect().width, height: paint.getBoundingClientRect().height,
+          fullWidth: element.getBoundingClientRect().width, fullHeight: element.getBoundingClientRect().height,
+          clip: getComputedStyle(element).clipPath, controlsWidth: controls.getBoundingClientRect().width, controlsOpacity: Number(getComputedStyle(controls).opacity),
+          accent: getComputedStyle(paint.querySelector("[data-composer-accent]") ?? paint).opacity });
+        return true;
+      };
+      // Reading animations as the entry's state changes starts and holds the transition in that same task; a runner that delays frame callbacks for longer than the transition lasts would otherwise let it finish unseen.
+      const observer = new MutationObserver(capture);
+      observer.observe(entry, { attributes: true, subtree: true });
+      /** Looks again each frame for a transition that began without an attribute change, until the deadline. */
+      const poll = () => {
+        if (capture()) return;
+        if (performance.now() < deadline) { requestAnimationFrame(poll); return; }
+        observer.disconnect();
+        reject(new Error(`Expected an active field width transition; entry revealed: ${String(entry.getAttribute("data-entry-revealed"))}, hovered: ${String(entry.matches(":hover"))}, `
+          + `hover media: ${String(matchMedia("(hover: hover)").matches)}, reduced motion: ${String(matchMedia("(prefers-reduced-motion: reduce)").matches)}, `
+          + `paint ${String(Math.round(paint.getBoundingClientRect().width))} of ${String(Math.round(element.getBoundingClientRect().width))}px, animations: ${String(entry.getAnimations({ subtree: true }).length)}.`));
+      };
+      poll();
+    });
     // A trigger that throws leaves the watch unobserved; its failure must not surface as an unhandled rejection.
     sample.catch(() => undefined);
     (window as EntryResizeWindow).entryResizeSample = sample;
