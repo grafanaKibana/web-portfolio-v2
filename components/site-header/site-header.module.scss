@@ -76,7 +76,7 @@
 }
 
 /* Over the dithered hero, translucent hover surfaces on header controls blur the marks behind them; a light radius keeps them visibly out of focus. */
-:global(html:has(canvas[data-dither-state]:not([data-dither-state="fallback"]))) .header [data-slot="button"]:hover {
+:global(html:has(canvas[data-dither-state="ready"])) .header [data-slot="button"]:hover {
   backdrop-filter: blur(1.25px);
 
   @media (prefers-reduced-transparency: reduce) {

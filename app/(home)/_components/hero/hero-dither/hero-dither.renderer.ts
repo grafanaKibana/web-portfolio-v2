@@ -1,5 +1,5 @@
 import { resolveHeroCover, resolveHeroRaster } from "../hero-background.helpers";
-import { type Rgb, resolveDitherRamp } from "./hero-dither.helpers";
+import { type Rgb, lumaOf, resolveDitherRamp, resolveLumaRange } from "./hero-dither.helpers";
 import { composeDitherShader, heroDitherVertexShader } from "./hero-dither.shader";
 import type { DitherPreset } from "@/lib/dither/dither-preset";
 import { observeDarkTheme } from "@/lib/dither/dither";
@@ -13,17 +13,14 @@ const SOURCE_FIELD_BIAS = 2.5;
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 
-/** Pixel budget of the overlay: large enough to draw windows up to 5K at their own density, where its cells match the static frame beneath it. */
-const MAX_PIXELS = 16_500_000;
-
-/** Ambient motion eases in over this long, so the first frame matches the static frame it replaces. */
-const TIDE_RISE_MS = 1_400;
+/** Tone samples are taken at this size; the field is smooth enough that a few thousand pixels describe its range. */
+const SAMPLE_SIZE = [96, 63] as const;
 
 /** Color theme a field and its palette belong to. */
 type ColorTheme = "light" | "dark";
 
-/** Uploaded field texture with the mip bias that keeps the original's smoothing. */
-type Field = { texture: WebGLTexture; width: number; height: number; bias: number };
+/** Uploaded field texture with the pixels its tone span is measured from. */
+type Field = { texture: WebGLTexture; width: number; height: number; bias: number; samples: Uint8ClampedArray };
 
 /** Overlay box and the share of it the hero covers, measured when the layout changes instead of every frame. */
 type Layout = { width: number; height: number; patternEnd: number };
@@ -34,8 +31,6 @@ export type HeroDitherInputs = {
   /** Width of the original field images, which the smoothing is tuned against. */
   sourceWidth: number;
   palettes: { light: readonly string[]; dark: readonly string[] };
-  /** Per-theme field brightness mapped to zero ink, then to full ink, measured when the fields are generated. */
-  luma: { light: readonly [number, number]; dark: readonly [number, number] };
 };
 
 /** Redraws the hero field through a dither preset on its own overlay canvas. */
@@ -44,7 +39,7 @@ export class HeroDitherRenderer {
   private readonly fields = new Map<ColorTheme, Field>();
   private readonly loading = new Map<ColorTheme, Promise<void>>();
   private field: Field | null = null;
-  private started = 0;
+  private luma: readonly [number, number] = [0, 1];
   private layout: Layout | null = null;
   private preset: DitherPreset | null = null;
   private readonly programs = new Map<string, WebGLProgram>();
@@ -196,6 +191,7 @@ export class HeroDitherRenderer {
       this.preset = preset;
       this.field = field;
       this.readColors();
+      this.luma = this.lumaRange(field.samples);
       window.cancelAnimationFrame(this.frame);
       this.frame = 0;
       this.setState(this.draw(performance.now()) ? "ready" : "fallback");
@@ -266,7 +262,8 @@ export class HeroDitherRenderer {
     // Reading any status straight away would block until compilation finishes; the extension lets frames keep painting meanwhile.
     const parallel = gl.getExtension("KHR_parallel_shader_compile");
     while (parallel && !gl.isContextLost() && gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR) === false) {
-      await new Promise((resolve) => { window.requestAnimationFrame(resolve); });
+      // A short timer checks back sooner than the next frame, which the page's start-up work can delay.
+      await new Promise((resolve) => { window.setTimeout(resolve, 4); });
     }
     if (gl.isContextLost()) throw new Error("Dither context lost while compiling");
     const linked = Boolean(gl.getProgramParameter(program, gl.LINK_STATUS));
@@ -310,10 +307,9 @@ export class HeroDitherRenderer {
     let pending = this.loading.get(theme);
     if (!pending) {
       const image = new Image();
-      image.decoding = "async";
       image.src = this.inputs.sources[theme];
-      // One decode of the preloaded image is a single wait; fetching and converting it took several, each queued behind the page's own start-up work.
-      const load = image.decode().then(() => {
+      // A preloaded field is usually complete as soon as it is named and uploads without waiting; otherwise one decode is a single wait.
+      const load = (image.complete && image.naturalWidth > 0 ? Promise.resolve() : image.decode()).then(() => {
         // A load that outlived its context, or was replaced after one was lost, uploads nothing.
         if (this.loading.get(theme) !== load) return;
         if (this.gl === gl && !gl.isContextLost()) this.fields.set(theme, this.uploadField(gl, image));
@@ -328,15 +324,40 @@ export class HeroDitherRenderer {
   }
 
   /**
-   * Uploads a decoded field.
+   * Uploads a decoded field and keeps a small copy of its pixels for tone measurement.
    * @param gl - Overlay context.
    * @param image - Decoded field.
    * @returns The uploaded field.
+   * @throws When the field cannot be sampled.
    */
   private uploadField(gl: WebGL2RenderingContext, image: HTMLImageElement): Field {
+    const sample = document.createElement("canvas");
+    [sample.width, sample.height] = SAMPLE_SIZE;
+    const context = sample.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error("Field sampling unavailable");
+    context.drawImage(image, 0, 0, sample.width, sample.height);
+    const samples = context.getImageData(0, 0, sample.width, sample.height).data;
     // The bias adds to the on-screen level of detail, so the compact field needs more of it to keep the original's footprint.
     const bias = SOURCE_FIELD_BIAS + Math.log2(this.inputs.sourceWidth / image.naturalWidth);
-    return { texture: this.upload(gl, 0, image), width: image.naturalWidth, height: image.naturalHeight, bias };
+    return { texture: this.upload(gl, 0, image), width: image.naturalWidth, height: image.naturalHeight, bias, samples };
+  }
+
+  /**
+   * Measures a field's tone span beneath the current theme's veil.
+   * @param samples - RGBA pixels of the field's small copy.
+   * @returns Brightness mapped to zero ink, then brightness mapped to full ink.
+   */
+  private lumaRange(samples: Uint8ClampedArray) {
+    const { color, opacity } = this.veil;
+    const lumas: number[] = [];
+    for (let index = 0; index < samples.length; index += 4) {
+      const pixel = [0, 1, 2].map((channel) => {
+        const value = (samples[index + channel] ?? 0) / 255;
+        return value + ((color[channel] ?? 0) - value) * opacity;
+      }) as unknown as Rgb;
+      lumas.push(lumaOf(pixel));
+    }
+    return resolveLumaRange(lumas, this.colorTheme);
   }
 
   /**
@@ -400,7 +421,7 @@ export class HeroDitherRenderer {
     const limits = this.limits;
     // Large high-density windows and deep zoom exceed the hero pixel budget; a whole-number fraction of the ratio, scaled up without smoothing, keeps cells even.
     const raster = [1, 2, 3, 4]
-      .map((divisor) => resolveHeroRaster(layout.width, layout.height, (window.devicePixelRatio || 1) / divisor, ...limits, MAX_PIXELS))
+      .map((divisor) => resolveHeroRaster(layout.width, layout.height, (window.devicePixelRatio || 1) / divisor, ...limits))
       .find((candidate) => candidate !== null);
     if (!raster) return false;
     // Only a real change is written: the attribute swaps the canvas's scaling mode, which repaints everything composited above it.
@@ -441,9 +462,8 @@ export class HeroDitherRenderer {
     gl.uniform3fv(uniform("u_pageColor"), new Float32Array(this.page));
     gl.uniform3fv(uniform("u_veilColor"), new Float32Array(this.veil.color));
     gl.uniform1f(uniform("u_veil"), this.veil.opacity);
-    const luma = this.inputs.luma[this.colorTheme];
-    gl.uniform1f(uniform("u_lumaNear"), luma[0]);
-    gl.uniform1f(uniform("u_lumaFar"), luma[1]);
+    gl.uniform1f(uniform("u_lumaNear"), this.luma[0]);
+    gl.uniform1f(uniform("u_lumaFar"), this.luma[1]);
     gl.uniform1f(uniform("u_fieldBias"), field.bias);
     gl.uniform1i(uniform("u_thin"), tone.fade === "thin" ? 1 : 0);
     gl.uniform1f(uniform("u_patternEnd"), layout.patternEnd);
@@ -453,9 +473,7 @@ export class HeroDitherRenderer {
     gl.uniform1f(uniform("u_bias"), tone.bias);
     gl.uniform1f(uniform("u_strength"), tone.strength);
     gl.uniform1f(uniform("u_time"), now / 1000 * tone.tide.speed);
-    this.started ||= now;
-    const rise = Math.min(1, (now - this.started) / TIDE_RISE_MS);
-    gl.uniform1f(uniform("u_tide"), moving ? tone.tide.amount * rise * rise * (3 - 2 * rise) : 0);
+    gl.uniform1f(uniform("u_tide"), moving ? tone.tide.amount : 0);
     for (const [name, value] of Object.entries(preset.uniforms(moving))) gl.uniform1f(uniform(name), value);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;

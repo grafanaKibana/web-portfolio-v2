@@ -121,6 +121,22 @@ $hero-action-nest-tip-radius: 0.125rem;
   }
 }
 
+/* The full-size field takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it; where a dither overlay is about to redraw the whole field, that work is skipped. Without scripting, or once the overlay gives up, the field paints as usual, and it returns by itself if the overlay never starts. */
+@media (scripting: enabled) {
+  .hero:has(> canvas[data-dither-state="off"]) > .background {
+    visibility: hidden;
+    animation: hero-field-standby 0s 4s forwards;
+  }
+
+  .hero:has(> canvas[data-dither-state="ready"]) > .background {
+    visibility: hidden;
+  }
+}
+
+@keyframes hero-field-standby {
+  to { visibility: visible; }
+}
+
 .availability {
   gap: 0.5625rem;
   margin-bottom: 1.625rem;
@@ -436,8 +452,7 @@ $hero-exit-mask: linear-gradient(
 /* Each block eases out from just below the header to its top edge as it scrolls beneath, so the header blur softens a fade instead of smearing full-strength text. */
 @supports (animation-timeline: view()) {
   .hero > [data-page-motion-intro="immediate"] {
-    /* The fade line stays above where the first block rests, the header's height plus the hero's top padding. A short or zoomed window pulls the content up to that floor, and a block already past the line would be masked at rest, which removes its backdrop blur. */
-    --hero-exit-start: min(1.5 * (var(--site-header-top) + var(--site-header-height)), var(--site-header-height) + 2rem - 1px);
+    --hero-exit-start: calc(1.5 * (var(--site-header-top) + var(--site-header-height)));
     --hero-exit-length: calc(0.9 * var(--hero-exit-start));
 
     animation:
@@ -468,8 +483,8 @@ $hero-exit-mask: linear-gradient(
 /* A stronger blur would average the fine marks into a flat fill that reads as no blur at all; this radius leaves them visibly out of focus. */
 $dither-frost: blur(1.25px);
 
-/* While the dither overlay draws the field, translucent hero surfaces blur the marks behind them, as the header does. The rule holds through the overlay's loading too, where it has nothing to soften, so the blur never drops out and returns. */
-.hero:has(> [data-dither-state]:not([data-dither-state="fallback"])) {
+/* While the dither overlay draws the field, translucent hero surfaces blur the marks behind them, as the header does. */
+.hero:has(> [data-dither-state="ready"]) {
   .availability,
   .jumpLink:hover,
   .primaryActions :is(a, button):hover {
