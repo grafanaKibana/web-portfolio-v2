@@ -17,9 +17,7 @@ export function HeroDitherCanvas({ sources, sourceWidth }: Pick<HeroDitherInputs
   // A ref callback runs as the canvas is committed, ahead of the passive effects queued behind the rest of the page's hydration.
   const attach = useCallback((canvas: HTMLCanvasElement) => {
     if (!activeDitherPreset) return;
-    const renderer = new HeroDitherRenderer(canvas, activeDitherPreset, { sources: { light, dark }, sourceWidth, palettes: heroPalettes });
-    renderer.start();
-    return () => { renderer.dispose(); };
+    return HeroDitherRenderer.attach(canvas, activeDitherPreset, { sources: { light, dark }, sourceWidth, palettes: heroPalettes });
   }, [light, dark, sourceWidth]);
 
   return <canvas aria-hidden="true" ref={attach} className={styles.canvas} data-dither-state="off" data-opening-pending="" />;

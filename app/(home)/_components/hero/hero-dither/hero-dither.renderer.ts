@@ -13,7 +13,7 @@ const SOURCE_FIELD_BIAS = 2.5;
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
 /** Time the marks take to develop over the still field when the overlay first appears. */
-const ARRIVAL_MS = 1200;
+const ARRIVAL_MS = 800;
 
 /** Tone samples are taken at this size; the field is smooth enough that a few thousand pixels describe its range. */
 const SAMPLE_SIZE = [96, 63] as const;
@@ -62,6 +62,8 @@ export class HeroDitherRenderer {
   private arrivalStart: number | null = null;
   private arrived = false;
   private disposed = false;
+  /** Renderers detached from their canvas and not yet disposed. */
+  private static readonly parked = new WeakMap<HTMLCanvasElement, HeroDitherRenderer>();
   private readonly cleanups: (() => void)[] = [];
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -72,6 +74,32 @@ export class HeroDitherRenderer {
    * @param inputs - Field images and palettes for both color themes.
    */
   constructor(private readonly canvas: HTMLCanvasElement, private readonly target: DitherPreset, private readonly inputs: HeroDitherInputs) {}
+
+  /**
+   * Starts a renderer on a canvas, or carries on the one just detached from it with the same preset and inputs.
+   * @param canvas - Decorative surface layered above the static hero.
+   * @param target - Preset to draw.
+   * @param inputs - Field images and palettes for both color themes.
+   * @returns A function that detaches the renderer, disposing it unless the canvas is attached again in the same task.
+   */
+  static attach(canvas: HTMLCanvasElement, target: DitherPreset, inputs: HeroDitherInputs) {
+    // React's development remount detaches and reattaches the same canvas in one pass; carrying the renderer over keeps the overlay drawn instead of hiding it and developing the marks a second time.
+    const parked = HeroDitherRenderer.parked.get(canvas);
+    HeroDitherRenderer.parked.delete(canvas);
+    const same = parked?.target === target && parked.inputs.sourceWidth === inputs.sourceWidth
+      && parked.inputs.sources.light === inputs.sources.light && parked.inputs.sources.dark === inputs.sources.dark;
+    if (parked && !same) parked.dispose();
+    const renderer = parked && same ? parked : new HeroDitherRenderer(canvas, target, inputs);
+    if (renderer !== parked) renderer.start();
+    return () => {
+      HeroDitherRenderer.parked.set(canvas, renderer);
+      queueMicrotask(() => {
+        if (HeroDitherRenderer.parked.get(canvas) !== renderer) return;
+        HeroDitherRenderer.parked.delete(canvas);
+        renderer.dispose();
+      });
+    };
+  }
 
   /** Observes the color theme, size, visibility, and motion preference. */
   start() {

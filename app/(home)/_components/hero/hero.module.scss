@@ -123,17 +123,13 @@ $hero-action-nest-tip-radius: 0.125rem;
   }
 }
 
-/* The full-size field is megabytes to fetch and takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it. Where a dither overlay is about to redraw the field, the fallback paints the overlay's own compact field instead, with a smooth fade and no grain, so the still field is there from the first paint and the marks develop over it; once they cover it, it stops painting. Without scripting, or once the overlay gives up, the full-size field and its textures load and paint as usual, and they return by themselves if the overlay never starts. */
+/* The full-size field is megabytes to fetch and takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it. Where a dither overlay is about to redraw the field, the fallback paints the overlay's own compact field instead, with a smooth fade and no grain, so the still field is there from the first paint and the marks develop over it; once they cover it, it stops painting. Without scripting, or once the overlay gives up, the full-size field and its textures load and paint as usual. Nothing times the compact field out when scripts never run: WebKit paints no field at all for several frames whenever a pending animation leaves this layer as the overlay starts. */
 @media (scripting: enabled) {
   .hero:has(> canvas[data-dither-state="off"]) > .background,
   .hero:has(> canvas[data-dither-state="ready"]) > .background {
     --hero-standby-field: var(--hero-compact-image);
     --hero-standby-grain: none;
     --hero-standby-fade: var(--hero-fade-gradient);
-  }
-
-  .hero:has(> canvas[data-dither-state="off"]) > .background {
-    animation: hero-field-standby 0s 4s forwards;
   }
 
   .hero:has(> canvas[data-dither-state="ready"][data-dither-settled]) > .background {
@@ -143,14 +139,6 @@ $hero-action-nest-tip-radius: 0.125rem;
     @media (prefers-reduced-motion: reduce) {
       transition: visibility 0s 320ms;
     }
-  }
-}
-
-@keyframes hero-field-standby {
-  to {
-    --hero-standby-field: initial;
-    --hero-standby-grain: initial;
-    --hero-standby-fade: initial;
   }
 }
 
