@@ -10,6 +10,7 @@ import { home, profile } from "@/lib/content/portfolio/server";
 import { buttonVariants } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { OpeningImages } from "@/components/opening-splash/opening-splash";
+import { activeDitherPreset } from "@/lib/dither/dither.config";
 import { clsx } from "clsx";
 import { BookingLink } from "../booking-link/booking-link";
 import { DescriptorRotation } from "./descriptor-rotation/descriptor-rotation";
@@ -43,6 +44,11 @@ const heroColors = {
   "--hero-light-noise-opacity": heroNoise.light / 200,
   "--hero-dark-noise-opacity": heroNoise.dark / 200,
 } as CSSProperties;
+
+/** A dither overlay draws from the compact fields alone, so the full-size fields and their textures are fetched ahead only without one. */
+const openingImages = activeDitherPreset
+  ? { light: lightSmoothImage.src, dark: darkSmoothImage.src, shared: [] }
+  : { light: lightImage.src, dark: darkImage.src, shared: [noiseImage.src, fadeImage.src] };
 
 const [titleStart = "", titleEnd = ""] = home.hero.title.split(profile.name);
 
@@ -89,7 +95,7 @@ export function HomeHero() {
       style={heroColors}
       className={clsx(styles.hero, "page-shell-gutter box-border flex w-full flex-col items-center justify-center pt-8 text-center")}
     >
-      <OpeningImages sources={{ light: lightImage.src, dark: darkImage.src, shared: [noiseImage.src, fadeImage.src] }} />
+      <OpeningImages sources={openingImages} />
       <div
         aria-hidden="true"
         data-hero-background="light"

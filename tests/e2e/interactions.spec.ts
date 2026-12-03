@@ -456,14 +456,18 @@ test("opening splash preloads and decodes only the resolved-theme hero", { tag: 
     releaseHeroResponse?.();
   }
 
+  // With a dither overlay built in, only its compact field is fetched ahead; the full-size field and textures load once the static hero needs them.
+  const overlay = await page.locator("canvas[data-dither-state]").count() > 0;
   const primary = page.locator('link[data-opening-image="primary"]');
-  const shared = page.locator('link[data-opening-image="shared"][href*="hero-noise.generated."]');
-  const fade = page.locator('link[data-opening-image="shared"][href*="hero-fade.generated."]');
-  await expect(primary).toHaveAttribute("href", /hero-dark\.generated\.[^/]+\.webp/);
+  await expect(primary).toHaveAttribute("href", /hero-dark(?:-smooth)?\.generated\.[^/]+\.webp/);
   await expect(primary).toHaveAttribute("fetchpriority", "high");
-  await expect(shared).toHaveAttribute("href", /hero-noise\.generated\.[^/]+\.webp/);
-  await expect(shared).toHaveAttribute("fetchpriority", "high");
-  await expect(fade).toHaveAttribute("fetchpriority", "high");
+  if (!overlay) {
+    const shared = page.locator('link[data-opening-image="shared"][href*="hero-noise.generated."]');
+    const fade = page.locator('link[data-opening-image="shared"][href*="hero-fade.generated."]');
+    await expect(shared).toHaveAttribute("href", /hero-noise\.generated\.[^/]+\.webp/);
+    await expect(shared).toHaveAttribute("fetchpriority", "high");
+    await expect(fade).toHaveAttribute("fetchpriority", "high");
+  }
   expect(requestedHeroImages.some((url) => /hero-dark\.generated\.[^/]+\.webp/.test(url))).toBe(true);
   expect(requestedHeroImages.some((url) => /hero-noise\.generated\.[^/]+\.webp/.test(url))).toBe(true);
   expect(requestedHeroImages.some((url) => /hero-light\.generated\.[^/]+\.webp/.test(url))).toBe(false);
@@ -473,7 +477,7 @@ test("opening splash preloads and decodes only the resolved-theme hero", { tag: 
   });
   expect(decodedAtHandoff.some((url) => /hero-dark\.generated\.[^/]+\.webp/.test(url))).toBe(true);
   expect(decodedAtHandoff.some((url) => /hero-noise\.generated\.[^/]+\.webp/.test(url))).toBe(true);
-  expect(decodedAtHandoff.some((url) => /hero-fade\.generated\.[^/]+\.webp/.test(url))).toBe(true);
+  if (!overlay) expect(decodedAtHandoff.some((url) => /hero-fade\.generated\.[^/]+\.webp/.test(url))).toBe(true);
   expect(decodedAtHandoff.some((url) => /hero-light\.generated\.[^/]+\.webp/.test(url))).toBe(false);
   expect(await page.evaluate(() => (window as typeof window & { __openingRendererAtHandoff?: string }).__openingRendererAtHandoff)).toBe("ready");
 });
@@ -486,7 +490,7 @@ test("active hero preload starts during parsing before hydration", { tag: "@webk
 
   const requestedHeroImages: string[] = [];
   page.on("request", (request) => {
-    if (/hero-(?:dark|light|noise)\.generated\.[^/]+\.webp/.test(request.url())) {
+    if (/hero-(?:dark|light|noise)(?:-smooth)?\.generated\.[^/]+\.webp/.test(request.url())) {
       requestedHeroImages.push(request.url());
     }
   });
@@ -502,10 +506,10 @@ test("active hero preload starts during parsing before hydration", { tag: "@webk
   try {
     await page.goto("/", { waitUntil: "commit" });
     const primary = page.locator('link[data-opening-image="primary"]');
-    await expect(primary).toHaveAttribute("href", /hero-light\.generated\.[^/]+\.webp/);
+    await expect(primary).toHaveAttribute("href", /hero-light(?:-smooth)?\.generated\.[^/]+\.webp/);
     await expect(primary).toHaveAttribute("fetchpriority", "high");
     await expect(page.locator("[data-theme-root]")).toHaveCount(0);
-    await expect.poll(() => requestedHeroImages.some((url) => /hero-light\.generated\.[^/]+\.webp/.test(url))).toBe(true);
+    await expect.poll(() => requestedHeroImages.some((url) => /hero-light(?:-smooth)?\.generated\.[^/]+\.webp/.test(url))).toBe(true);
     expect(requestedHeroImages.some((url) => /hero-dark\.generated\.[^/]+\.webp/.test(url))).toBe(false);
   } finally {
     releaseScripts?.();
@@ -518,7 +522,7 @@ test("opening splash fails open when the active hero never responds", { tag: "@w
   const responseGate = new Promise<void>((resolve) => {
     releaseResponse = resolve;
   });
-  await page.route(/hero-dark\.generated\.[^/]+\.webp/, async (route) => {
+  await page.route(/hero-dark(?:-smooth)?\.generated\.[^/]+\.webp/, async (route) => {
     await responseGate;
     await route.fulfill({ status: 503, body: "Unavailable" }).catch(() => undefined);
   });

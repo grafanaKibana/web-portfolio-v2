@@ -72,7 +72,7 @@ $hero-action-nest-tip-radius: 0.125rem;
 .hero > .background {
   --hero-veil-color: color-mix(in srgb, var(--hero-surface) calc(var(--hero-veil) * 100%), transparent);
 
-  background-image: linear-gradient(var(--hero-veil-color), var(--hero-veil-color)), var(--hero-image);
+  background-image: linear-gradient(var(--hero-veil-color), var(--hero-veil-color)), var(--hero-standby, var(--hero-image));
   background-position: center;
   background-size: cover;
 
@@ -80,7 +80,7 @@ $hero-action-nest-tip-radius: 0.125rem;
     position: absolute;
     z-index: 2;
     inset: 0;
-    background-image: var(--hero-noise-image);
+    background-image: var(--hero-standby, var(--hero-noise-image));
     background-size: 256px 256px;
     image-rendering: pixelated;
     mix-blend-mode: overlay;
@@ -96,7 +96,7 @@ $hero-action-nest-tip-radius: 0.125rem;
     image-rendering: pixelated;
 
     // Dither only the opaque page-color overlay; masking the entire field quantizes its colors into horizontal bands.
-    mask-image: var(--hero-fade-image);
+    mask-image: var(--hero-standby, var(--hero-fade-image));
     mask-size: 128px 100%;
     mask-repeat: repeat-x;
     content: "";
@@ -121,20 +121,28 @@ $hero-action-nest-tip-radius: 0.125rem;
   }
 }
 
-/* The full-size field takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it; where a dither overlay is about to redraw the whole field, that work is skipped. Without scripting, or once the overlay gives up, the field paints as usual, and it returns by itself if the overlay never starts. */
+/* The full-size field is megabytes to fetch and takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it; where a dither overlay is about to redraw the whole field, the field and its textures are neither requested nor painted. Without scripting, or once the overlay gives up, they load and paint as usual, and they return by themselves if the overlay never starts. */
 @media (scripting: enabled) {
   .hero:has(> canvas[data-dither-state="off"]) > .background {
+    --hero-standby: none;
+
     visibility: hidden;
     animation: hero-field-standby 0s 4s forwards;
   }
 
   .hero:has(> canvas[data-dither-state="ready"]) > .background {
+    --hero-standby: none;
+
     visibility: hidden;
   }
 }
 
 @keyframes hero-field-standby {
-  to { visibility: visible; }
+  to {
+    --hero-standby: initial;
+
+    visibility: visible;
+  }
 }
 
 .availability {
