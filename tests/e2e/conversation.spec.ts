@@ -271,7 +271,10 @@ async function sampleEntryResize(field: Locator, trigger: () => Promise<void>): 
         }
         await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); });
       }
-      throw new Error("Expected an active field width transition.");
+      const entry = element.closest("[data-edge-entry]") ?? element;
+      throw new Error(`Expected an active field width transition; entry revealed: ${String(entry.getAttribute("data-entry-revealed"))}, hovered: ${String(entry.matches(":hover"))}, `
+        + `hover media: ${String(matchMedia("(hover: hover)").matches)}, reduced motion: ${String(matchMedia("(prefers-reduced-motion: reduce)").matches)}, `
+        + `paint ${String(Math.round(paint.getBoundingClientRect().width))} of ${String(Math.round(element.getBoundingClientRect().width))}px, animations: ${String(entry.getAnimations({ subtree: true }).length)}.`);
     };
     const sample = watch();
     // A trigger that throws leaves the watch unobserved; its failure must not surface as an unhandled rejection.
