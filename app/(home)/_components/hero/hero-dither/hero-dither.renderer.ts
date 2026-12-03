@@ -12,6 +12,8 @@ const SOURCE_FIELD_BIAS = 2.5;
 
 /** Ambient motion redraws at 30 frames per second. */
 const FRAME_INTERVAL_MS = 1000 / 30;
+/** Time the field takes to develop out of the page color when it first appears. */
+const ARRIVAL_MS = 800;
 
 /** Tone samples are taken at this size; the field is smooth enough that a few thousand pixels describe its range. */
 const SAMPLE_SIZE = [96, 63] as const;
@@ -56,6 +58,9 @@ export class HeroDitherRenderer {
   private lastFrame = 0;
   private resized = false;
   private visible = true;
+  /** When the field began to develop; null until the opening splash has cleared it. */
+  private arrivalStart: number | null = null;
+  private arrived = false;
   private disposed = false;
   private readonly cleanups: (() => void)[] = [];
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -138,7 +143,39 @@ export class HeroDitherRenderer {
 
   /** @returns Whether ambient motion should run for the current preset and viewing conditions. */
   private animating() {
-    return this.preset !== null && !this.reducedMotion.matches && !document.hidden && this.visible && this.preset.tone.tide.amount > 0;
+    return this.preset !== null && !this.reducedMotion.matches && !document.hidden && this.visible && (!this.arrived || this.preset.tone.tide.amount > 0);
+  }
+
+  /** @returns Whether the field is still developing out of the page color. */
+  private arriving() {
+    return this.arrivalStart !== null && !this.arrived;
+  }
+
+  /** @returns Whether the opening splash still covers the field's marks, so its leaving edge never cuts across half-developed ones. */
+  private curtained() {
+    if (document.documentElement.dataset.splashPending === "true") return true;
+    const splash = document.querySelector('[data-slot="opening-splash"][data-state="exiting"]');
+    const hero = this.canvas.parentElement;
+    if (!splash || !hero) return false;
+    // The marks have thinned into the page over the hero's last tenth, and the splash eases through its final stretch slowly.
+    return splash.getBoundingClientRect().top < 0.9 * Math.min(window.innerHeight, hero.getBoundingClientRect().bottom);
+  }
+
+  /**
+   * Advances the one-time arrival, which starts once the field is in the open and which reduced motion skips for good.
+   * @param now - Frame timestamp in milliseconds.
+   * @returns Eased progress from the page color to the finished field.
+   */
+  private arrival(now: number) {
+    if (this.reducedMotion.matches) this.arrived = true;
+    if (this.arrived) return 1;
+    if (this.arrivalStart === null) {
+      if (this.curtained()) return 0;
+      this.arrivalStart = now;
+    }
+    const progress = Math.min(1, Math.max(0, (now - this.arrivalStart) / ARRIVAL_MS));
+    this.arrived = progress === 1;
+    return 1 - (1 - progress) ** 2;
   }
 
   /** Coalesces redraw requests into the next permitted animation frame. */
@@ -153,7 +190,7 @@ export class HeroDitherRenderer {
    */
   private readonly tick = (now: number) => {
     this.frame = 0;
-    if (!this.animating() || now - this.lastFrame >= FRAME_INTERVAL_MS || this.resized) {
+    if (!this.animating() || this.arriving() || now - this.lastFrame >= FRAME_INTERVAL_MS || this.resized) {
       this.lastFrame = now;
       this.resized = false;
       // A frame that fits again after one that did not, such as after zooming back out, brings the overlay back.
@@ -474,6 +511,7 @@ export class HeroDitherRenderer {
     gl.uniform1f(uniform("u_strength"), tone.strength);
     gl.uniform1f(uniform("u_time"), now / 1000 * tone.tide.speed);
     gl.uniform1f(uniform("u_tide"), moving ? tone.tide.amount : 0);
+    gl.uniform1f(uniform("u_arrival"), this.arrival(now));
     for (const [name, value] of Object.entries(preset.uniforms(moving))) gl.uniform1f(uniform(name), value);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     return true;

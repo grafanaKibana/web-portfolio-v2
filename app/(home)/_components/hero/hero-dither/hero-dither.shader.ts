@@ -36,6 +36,7 @@ uniform float u_strength;
 uniform float u_time;
 uniform float u_tide;
 uniform float u_patternEnd;
+uniform float u_arrival;
 out vec4 color;
 
 float fadeOpacity(float position) {
@@ -98,6 +99,13 @@ void main() {
   if (u_thin == 1) low = mix(low, settled, fade);
   vec3 dithered = mix(low, high, on);
   if (u_thin == 0) dithered = mix(dithered, settled, fade);
-  color = vec4(mix(settled, dithered, u_strength), 1.0);
+  vec3 result = mix(settled, dithered, u_strength);
+  // While arriving, the field develops out of the page color cell by cell in dither order, starting where its ink is densest.
+  if (u_arrival < 1.0) {
+    ivec2 cell = ivec2(floor(pixel / u_cell));
+    float lead = inkAt((vec2(cell) + 0.5) * u_cell);
+    result = mix(u_pageColor, result, step(bayer(cell), u_arrival * 2.0 - 1.0 + sqrt(lead)));
+  }
+  color = vec4(result, 1.0);
 }`;
 }
