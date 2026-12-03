@@ -10,14 +10,18 @@ import { home, profile } from "@/lib/content/portfolio/server";
 import { buttonVariants } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { OpeningImages } from "@/components/opening-splash/opening-splash";
+import { activeDitherPreset } from "@/lib/dither/dither.config";
 import { clsx } from "clsx";
 import { BookingLink } from "../booking-link/booking-link";
 import { DescriptorRotation } from "./descriptor-rotation/descriptor-rotation";
 import { HeroBackground } from "./hero-background";
+import { HeroDither } from "./hero-dither/hero-dither";
 import styles from "./hero.module.scss";
-import { heroContrast, heroNoise } from "./hero-background.config";
+import { heroContrast, heroFadeStops, heroNoise } from "./hero-background.config";
 import lightImage from "./hero-light.generated.webp";
+import lightSmoothImage from "./hero-light-smooth.generated.webp";
 import darkImage from "./hero-dark.generated.webp";
+import darkSmoothImage from "./hero-dark-smooth.generated.webp";
 import noiseImage from "./hero-noise.generated.webp";
 import fadeImage from "./hero-fade.generated.webp";
 
@@ -35,11 +39,19 @@ const heroColors = {
   "--hero-dark-veil": heroContrast.dark.veilOpacity,
   "--hero-light-image": `url("${lightImage.src}")`,
   "--hero-dark-image": `url("${darkImage.src}")`,
+  "--hero-light-compact-image": `url("${lightSmoothImage.src}")`,
+  "--hero-dark-compact-image": `url("${darkSmoothImage.src}")`,
+  "--hero-fade-gradient": `linear-gradient(${heroFadeStops.map(([position, opacity]) => `rgb(0 0 0 / ${opacity.toFixed(2)}) ${(position * 100).toFixed(0)}%`).join(", ")})`,
   "--hero-noise-image": `url("${noiseImage.src}")`,
   "--hero-fade-image": `url("${fadeImage.src}")`,
   "--hero-light-noise-opacity": heroNoise.light / 200,
   "--hero-dark-noise-opacity": heroNoise.dark / 200,
 } as CSSProperties;
+
+/** A dither overlay draws from the compact fields alone, so the full-size fields and their textures are fetched ahead only without one. */
+const openingImages = activeDitherPreset
+  ? { light: lightSmoothImage.src, dark: darkSmoothImage.src, shared: [] }
+  : { light: lightImage.src, dark: darkImage.src, shared: [noiseImage.src, fadeImage.src] };
 
 const [titleStart = "", titleEnd = ""] = home.hero.title.split(profile.name);
 
@@ -86,7 +98,7 @@ export function HomeHero() {
       style={heroColors}
       className={clsx(styles.hero, "page-shell-gutter box-border flex w-full flex-col items-center justify-center pt-8 text-center")}
     >
-      <OpeningImages sources={{ light: lightImage.src, dark: darkImage.src, shared: [noiseImage.src, fadeImage.src] }} />
+      <OpeningImages sources={openingImages} />
       <div
         aria-hidden="true"
         data-hero-background="light"
@@ -98,6 +110,7 @@ export function HomeHero() {
         className={clsx(styles.background, styles.darkBackground)}
       />
       <HeroBackground sources={{ light: lightImage.src, dark: darkImage.src, noise: noiseImage.src }} />
+      <HeroDither sources={{ light: lightSmoothImage.src, dark: darkSmoothImage.src }} sourceWidth={lightImage.width} />
       <div data-page-motion-intro="immediate" className={clsx(styles.availability, "inline-flex items-center rounded-full bg-foreground/8 py-1.5 text-xs font-semibold")}>
         <span className="text-foreground">{home.hero.availability.status}</span>
         <span className="font-normal text-muted-foreground">

@@ -72,7 +72,7 @@ $hero-action-nest-tip-radius: 0.125rem;
 .hero > .background {
   --hero-veil-color: color-mix(in srgb, var(--hero-surface) calc(var(--hero-veil) * 100%), transparent);
 
-  background-image: linear-gradient(var(--hero-veil-color), var(--hero-veil-color)), var(--hero-image);
+  background-image: linear-gradient(var(--hero-veil-color), var(--hero-veil-color)), var(--hero-standby-field, var(--hero-image));
   background-position: center;
   background-size: cover;
 
@@ -80,7 +80,7 @@ $hero-action-nest-tip-radius: 0.125rem;
     position: absolute;
     z-index: 2;
     inset: 0;
-    background-image: var(--hero-noise-image);
+    background-image: var(--hero-standby-grain, var(--hero-noise-image));
     background-size: 256px 256px;
     image-rendering: pixelated;
     mix-blend-mode: overlay;
@@ -96,7 +96,7 @@ $hero-action-nest-tip-radius: 0.125rem;
     image-rendering: pixelated;
 
     // Dither only the opaque page-color overlay; masking the entire field quantizes its colors into horizontal bands.
-    mask-image: var(--hero-fade-image);
+    mask-image: var(--hero-standby-fade, var(--hero-fade-image));
     mask-size: 128px 100%;
     mask-repeat: repeat-x;
     content: "";
@@ -105,6 +105,7 @@ $hero-action-nest-tip-radius: 0.125rem;
 
 .lightBackground {
   --hero-image: var(--hero-light-image);
+  --hero-compact-image: var(--hero-light-compact-image);
 
   :global(.dark) & {
     display: none;
@@ -113,11 +114,31 @@ $hero-action-nest-tip-radius: 0.125rem;
 
 .darkBackground {
   --hero-image: var(--hero-dark-image);
+  --hero-compact-image: var(--hero-dark-compact-image);
 
   display: none;
 
   :global(.dark) & {
     display: block;
+  }
+}
+
+/* The full-size field is megabytes to fetch and takes about a tenth of a second to decode, which holds back the first paint and the scripts behind it. Where a dither overlay is about to redraw the field, the fallback paints the overlay's own compact field instead, with a smooth fade and no grain, so the still field is there from the first paint and the marks develop over it; once they cover it, it stops painting. Without scripting, or once the overlay gives up, the full-size field and its textures load and paint as usual. Nothing times the compact field out when scripts never run: WebKit paints no field at all for several frames whenever a pending animation leaves this layer as the overlay starts. */
+@media (scripting: enabled) {
+  .hero:has(> canvas[data-dither-state="off"]) > .background,
+  .hero:has(> canvas[data-dither-state="ready"]) > .background {
+    --hero-standby-field: var(--hero-compact-image);
+    --hero-standby-grain: none;
+    --hero-standby-fade: var(--hero-fade-gradient);
+  }
+
+  .hero:has(> canvas[data-dither-state="ready"][data-dither-settled]) > .background {
+    visibility: hidden;
+
+    /* With reduced motion the overlay fades in whole, and the still field stays until that fade ends. */
+    @media (prefers-reduced-motion: reduce) {
+      transition: visibility 0s 320ms;
+    }
   }
 }
 
@@ -405,15 +426,32 @@ $hero-action-nest-tip-radius: 0.125rem;
   to { opacity: 1; }
 }
 
+$hero-exit-mask: linear-gradient(
+  to bottom,
+  transparent calc(var(--hero-exit) - var(--hero-exit-length)),
+  rgb(0 0 0 / 16%) calc(var(--hero-exit) - 0.75 * var(--hero-exit-length)),
+  rgb(0 0 0 / 50%) calc(var(--hero-exit) - 0.5 * var(--hero-exit-length)),
+  rgb(0 0 0 / 84%) calc(var(--hero-exit) - 0.25 * var(--hero-exit-length)),
+  #000 var(--hero-exit)
+);
+
 @property --hero-exit {
   syntax: "<length-percentage>";
   inherits: false;
   initial-value: 0%;
 }
 
+/* Only the switch rides on the animation, so a block at rest has no mask: a mask would cut everything inside it off from the page behind, and backdrop blurs there would have nothing to blur. */
 @keyframes hero-exit {
-  from { --hero-exit: 0%; }
-  to { --hero-exit: 100%; }
+  from {
+    --hero-exit: 0%;
+    --hero-exit-active: linear-gradient(#000, #000);
+  }
+
+  to {
+    --hero-exit: 100%;
+    --hero-exit-active: linear-gradient(#000, #000);
+  }
 }
 
 /* Each block eases out from just below the header to its top edge as it scrolls beneath, so the header blur softens a fade instead of smearing full-strength text. */
@@ -424,18 +462,17 @@ $hero-action-nest-tip-radius: 0.125rem;
 
     animation:
       hero-reveal 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards,
-      hero-exit linear both;
+      hero-exit linear forwards;
     animation-timeline: auto, view(block var(--hero-exit-start) 0);
     animation-range: normal, exit;
     animation-delay: var(--hero-reveal-delay, 40ms), 0s;
-    mask-image: linear-gradient(
-      to bottom,
-      transparent calc(var(--hero-exit) - var(--hero-exit-length)),
-      rgb(0 0 0 / 16%) calc(var(--hero-exit) - 0.75 * var(--hero-exit-length)),
-      rgb(0 0 0 / 50%) calc(var(--hero-exit) - 0.5 * var(--hero-exit-length)),
-      rgb(0 0 0 / 84%) calc(var(--hero-exit) - 0.25 * var(--hero-exit-length)),
-      #000 var(--hero-exit)
-    );
+
+    // Outside the exit range the switch is invalid, which voids the whole mask; inside it is an opaque layer that leaves the fade unchanged.
+    --hero-exit-active: initial;
+    --hero-exit-mask: var(--hero-exit-active), #{$hero-exit-mask};
+
+    mask-image: var(--hero-exit-mask, none);
+    mask-composite: intersect;
     mask-clip: no-clip;
   }
 }
@@ -445,5 +482,38 @@ $hero-action-nest-tip-radius: 0.125rem;
     animation-name: hero-reveal-reduced, hero-exit;
     animation-duration: 120ms, auto;
     animation-delay: 0ms;
+  }
+}
+
+/* A stronger blur would average the fine marks into a flat fill that reads as no blur at all; this radius leaves them visibly out of focus. */
+$dither-frost: blur(1.25px);
+
+/* While the dither overlay draws the field, translucent hero surfaces blur the marks behind them, as the header does. */
+.hero:has(> [data-dither-state="ready"]) {
+  .availability,
+  .jumpLink:hover,
+  .primaryActions :is(a, button):hover {
+    backdrop-filter: $dither-frost;
+  }
+
+  /* Wide layouts paint the jump links' hover surface on a nested-mask pseudo-element, so the blur follows that shape. */
+  @media (min-width: 48rem) {
+    .jumpLink:hover {
+      backdrop-filter: none;
+    }
+
+    .jumpLink:hover::before {
+      backdrop-filter: $dither-frost;
+    }
+  }
+
+  /* A negated query would hide the blur from browsers that do not know this preference, so only an explicit request removes it. */
+  @media (prefers-reduced-transparency: reduce) {
+    .availability,
+    .jumpLink:hover,
+    .jumpLink:hover::before,
+    .primaryActions :is(a, button):hover {
+      backdrop-filter: none;
+    }
   }
 }

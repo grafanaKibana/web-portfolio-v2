@@ -1,0 +1,24 @@
+/* Matches the hero's other background layers so the preset field lines up with the static one beneath it. */
+.canvas {
+  position: absolute;
+  z-index: -1;
+  top: calc(-1 * var(--site-header-height));
+  inset-inline: 0;
+  width: 100%;
+  height: calc(100% + var(--site-header-height) + 8rem);
+  opacity: 0;
+  pointer-events: none;
+
+  &[data-dither-state="ready"] {
+    opacity: 1;
+  }
+
+  &[data-dither-scaled] {
+    image-rendering: pixelated;
+  }
+
+  /* The marks develop over the still field inside the canvas; with reduced motion the finished field fades in whole instead. */
+  @media (prefers-reduced-motion: reduce) {
+    transition: opacity 320ms ease-in-out;
+  }
+}

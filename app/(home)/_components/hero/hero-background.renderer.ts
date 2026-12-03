@@ -2,6 +2,14 @@ import { createHeroDither, resolveHeroCover, resolveHeroRaster } from "./hero-ba
 import type { HeroBackgroundResources, HeroBackgroundSources } from "./hero-background.models";
 import { heroFragmentShader, heroVertexShader } from "./hero-background.shader";
 
+/**
+ * Frees a decoded bitmap's pixels once nothing will upload it again; image elements are left to the browser.
+ * @param image - Pending or settled decode.
+ */
+function release(image: Promise<ImageBitmap | HTMLImageElement>) {
+  void image.then((decoded) => { if (decoded instanceof ImageBitmap) decoded.close(); }, () => undefined);
+}
+
 /** Draws the approved static layers in float before rounding once at physical output pixels. */
 export class HeroBackgroundRenderer {
   private context: WebGLRenderingContext | null = null;
@@ -12,8 +20,9 @@ export class HeroBackgroundRenderer {
   private frame = 0;
   private resizeObserver: ResizeObserver | null = null;
   private themeObserver: MutationObserver | null = null;
-  private field: { source: string; image: Promise<HTMLImageElement> } | null = null;
-  private grain: Promise<HTMLImageElement> | null = null;
+  private overlayObserver: MutationObserver | null = null;
+  private field: { source: string; image: Promise<ImageBitmap | HTMLImageElement> } | null = null;
+  private grain: Promise<ImageBitmap | HTMLImageElement> | null = null;
 
   /**
    * Retains the route-owned canvas and its local images.
@@ -35,7 +44,40 @@ export class HeroBackgroundRenderer {
     this.themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     this.resizeObserver = new ResizeObserver(this.onResize);
     this.resizeObserver.observe(this.canvas);
+    const overlay = this.overlay();
+    if (overlay) {
+      // An overlay that gives up later hands the field back to this canvas.
+      this.overlayObserver = new MutationObserver(() => {
+        if (overlay.dataset.ditherState === "fallback" && this.canvas.dataset.openingRenderer === "covered") void this.draw();
+      });
+      this.overlayObserver.observe(overlay, { attributes: true, attributeFilter: ["data-dither-state"] });
+    }
     void this.draw();
+  }
+
+  /** @returns The sibling canvas that redraws the whole field above this one, when the hero has one. */
+  private overlay() {
+    return this.canvas.parentElement?.querySelector<HTMLCanvasElement>(":scope > canvas[data-dither-state]") ?? null;
+  }
+
+  /**
+   * Waits for a sibling overlay to draw its first frame or give up.
+   * @returns Whether the overlay covers this canvas, so drawing here would be wasted work.
+   */
+  private async covered() {
+    const overlay = this.overlay();
+    if (!overlay) return false;
+    if (overlay.hasAttribute("data-opening-pending")) {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (overlay.hasAttribute("data-opening-pending")) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(overlay, { attributes: true, attributeFilter: ["data-opening-pending"] });
+      });
+    }
+    return overlay.dataset.ditherState !== "fallback";
   }
 
   /** Releases observers, pending work, decoded references, and the route-owned GPU context. */
@@ -45,12 +87,16 @@ export class HeroBackgroundRenderer {
     window.cancelAnimationFrame(this.frame);
     this.resizeObserver?.disconnect();
     this.themeObserver?.disconnect();
+    this.overlayObserver?.disconnect();
     window.removeEventListener("resize", this.onResize);
     this.canvas.removeEventListener("webglcontextlost", this.onContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
     this.releaseResources();
-    this.context?.getExtension("WEBGL_lose_context")?.loseContext();
+    // A canvas still in the document is being remounted (React development double effects) and reuses this context.
+    if (!this.canvas.isConnected) this.context?.getExtension("WEBGL_lose_context")?.loseContext();
     this.context = null;
+    if (this.field) release(this.field.image);
+    if (this.grain) release(this.grain);
     this.field = null;
     this.grain = null;
   }
@@ -84,23 +130,29 @@ export class HeroBackgroundRenderer {
    * Atomically controls fallback visibility and publishes terminal splash readiness.
    * @param state - Pending, fully drawn, or fallback rendering state.
    */
-  private setState(state: "pending" | "ready" | "fallback") {
+  private setState(state: "pending" | "ready" | "fallback" | "covered") {
     if (this.disposed) return;
     this.canvas.dataset.openingRenderer = state;
     if (state !== "pending") this.canvas.dispatchEvent(new Event("opening-renderer-settled"));
   }
 
   /**
-   * Decodes an image using the cache already warmed by the parse-time preload.
+   * Decodes an image using the cache already warmed by the parse-time preload, then keeps its pixels ready for upload.
    * @param source - Local image URL.
-   * @returns Its decoded image for texture upload.
+   * @returns A bitmap for texture upload, or the image where bitmaps are unavailable.
    */
   private async decode(source: string) {
     const image = new Image();
     image.decoding = "async";
     image.src = source;
     await image.decode();
-    return image;
+    if (typeof createImageBitmap !== "function") return image;
+    // Uploading an image element decodes it again on the main thread, and so does converting it; the cached bytes decode off it instead.
+    try {
+      return await createImageBitmap(await (await fetch(source)).blob(), { premultiplyAlpha: "none" });
+    } catch {
+      return image;
+    }
   }
 
   /**
@@ -181,7 +233,8 @@ export class HeroBackgroundRenderer {
   private color(value: string): Float32Array {
     const sample = document.createElement("canvas");
     sample.width = sample.height = 1;
-    const context = sample.getContext("2d");
+    // A CPU-backed canvas reads its pixel back without a synchronous round trip to the GPU.
+    const context = sample.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("Hero color conversion unavailable");
     context.fillStyle = value.trim();
     context.fillRect(0, 0, 1, 1);
@@ -194,9 +247,19 @@ export class HeroBackgroundRenderer {
     const generation = ++this.generation;
     this.theme = this.currentTheme();
     const source = this.theme === "dark" ? this.sources.dark : this.sources.light;
+    // Under an overlay this canvas is never seen, and its full-size decode and upload would stall the page for nothing.
+    const covered = await this.covered();
+    if (generation !== this.generation) return;
+    if (covered) {
+      this.setState("covered");
+      return;
+    }
     try {
       this.resources ??= this.initialize();
-      if (this.field?.source !== source) this.field = { source, image: this.decode(source) };
+      if (this.field?.source !== source) {
+        if (this.field) release(this.field.image);
+        this.field = { source, image: this.decode(source) };
+      }
       this.grain ??= this.decode(this.sources.noise);
       const [field, grain] = await Promise.all([this.field.image, this.grain]);
       if (generation !== this.generation) return;

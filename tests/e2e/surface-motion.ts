@@ -1,19 +1,23 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+/** Page-side handle of an armed animation capture. */
+type SurfaceMotionWindow = Window & { surfaceMotionCapture?: { started: Promise<void>; restore: () => void } };
 
 /**
- * Pauses conversation animations at creation so delayed frames cannot finish them before sampling.
+ * Pauses conversation animations at creation while a trigger runs, so delayed frames cannot finish them before sampling.
  *
- * @param control - Enabled control that starts the surface transition.
+ * @param page - Page whose surface transition the trigger starts.
+ * @param trigger - Action that starts the transition, such as a click or a key press.
  * @param selector - Animated element whose creation confirms the required transition.
  * @param property - Keyframe property identifying the transition to capture.
  */
-export async function triggerAndPauseSurfaceMotion(
-  control: Locator,
+export async function pauseSurfaceMotionDuring(
+  page: Page,
+  trigger: () => Promise<void>,
   selector: string,
   property: "clipPath" | "transform",
 ): Promise<void> {
-  await expect(control).toBeEnabled();
-  await control.evaluate(async (element, target) => {
+  await page.evaluate((target) => {
     // eslint-disable-next-line @typescript-eslint/unbound-method -- The interceptor preserves the native Element receiver.
     const animate = Element.prototype.animate;
     let timer: number | undefined;
@@ -40,13 +44,42 @@ export async function triggerAndPauseSurfaceMotion(
         return animation;
       };
     });
-
-    try {
-      (element as HTMLElement).click();
-      await started;
-    } finally {
-      Element.prototype.animate = animate;
-      window.clearTimeout(timer);
-    }
+    // A trigger that throws leaves the wait unobserved; its timeout must not surface as an unhandled rejection.
+    started.catch(() => undefined);
+    (window as SurfaceMotionWindow).surfaceMotionCapture = {
+      started,
+      /** Puts native animation creation back and stops the wait. */
+      restore: () => {
+        Element.prototype.animate = animate;
+        window.clearTimeout(timer);
+      },
+    };
   }, { selector, property });
+
+  try {
+    await trigger();
+    await page.evaluate(() => (window as SurfaceMotionWindow).surfaceMotionCapture?.started);
+  } finally {
+    await page.evaluate(() => {
+      const state = window as SurfaceMotionWindow;
+      state.surfaceMotionCapture?.restore();
+      delete state.surfaceMotionCapture;
+    });
+  }
+}
+
+/**
+ * Pauses conversation animations at creation so delayed frames cannot finish them before sampling.
+ *
+ * @param control - Enabled control that starts the surface transition.
+ * @param selector - Animated element whose creation confirms the required transition.
+ * @param property - Keyframe property identifying the transition to capture.
+ */
+export async function triggerAndPauseSurfaceMotion(
+  control: Locator,
+  selector: string,
+  property: "clipPath" | "transform",
+): Promise<void> {
+  await expect(control).toBeEnabled();
+  await pauseSurfaceMotionDuring(control.page(), () => control.evaluate((element) => { (element as HTMLElement).click(); }), selector, property);
 }

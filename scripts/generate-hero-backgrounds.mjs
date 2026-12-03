@@ -4,20 +4,23 @@ import sharp from "sharp";
 import { paintRecipe } from "../components/gradient-background/upstream/feral-gradient-runtime.jsx";
 import { normalizeGradient } from "../components/gradient-background/gradient-background.helpers.ts";
 import { heroDarkStillOptions, heroFadeStops, heroPalettes, heroStillOptions } from "../app/(home)/_components/hero/hero-background.config.ts";
-import { encodeHeroFade, encodeStillImage, StillCanvas } from "./hero-background-image.mjs";
+import { encodeHeroFade, encodeSmoothedField, encodeStillImage, StillCanvas } from "./hero-background-image.mjs";
 
 /**
  * Paints the Still field at 6× native detail, retaining its original 32:21 composition.
  * @param colors - Approved theme palette.
  * @param options - Theme-specific Still geometry and spatial grain.
- * @returns A lossless, dithered image of the field.
+ * @returns A lossless, dithered image of the field and a compact smoothed copy.
  */
 async function field(colors, options) {
   const canvas = new StillCanvas();
   const { recipe } = normalizeGradient({ variant: "still", colors, options, noise: 0, soften: 0 });
   paintRecipe(canvas, recipe);
   if (!canvas.pixels) throw new Error("Still painter produced no pixels.");
-  return encodeStillImage(canvas.pixels, canvas.width, canvas.height);
+  return {
+    full: await encodeStillImage(canvas.pixels, canvas.width, canvas.height),
+    smooth: await encodeSmoothedField(canvas.pixels, canvas.width, canvas.height),
+  };
 }
 
 /** Reproduces the upstream seeded monochrome tile; CSS retains the requested noise opacity.
@@ -47,7 +50,8 @@ const dark = await field(heroPalettes.dark, heroDarkStillOptions);
 const noise = await noiseTile();
 const fade = await encodeHeroFade(heroFadeStops);
 let totalBytes = 0;
-for (const [name, output] of Object.entries({ light, dark, noise, fade })) {
+const outputs = { light: light.full, dark: dark.full, "light-smooth": light.smooth, "dark-smooth": dark.smooth, noise, fade };
+for (const [name, output] of Object.entries(outputs)) {
   const destination = new URL(`hero-${name}.generated.webp`, directory);
   const previous = await readFile(destination).catch(() => null);
   if (process.argv.includes("--check")) {

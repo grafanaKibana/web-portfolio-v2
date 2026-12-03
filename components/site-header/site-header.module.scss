@@ -56,6 +56,7 @@
     inset: 0;
   }
 
+  $dither-dome: radial-gradient(ellipse 62% 108% at 50% 0, #000 10%, rgb(0 0 0 / 84%) 30%, rgb(0 0 0 / 50%) 52%, rgb(0 0 0 / 16%) 76%, transparent 100%);
   $veil-radii: (0.5px, 0.75px, 1.1px, 1.7px, 2.5px, 3.5px, 5px, 7px);
 
   @each $radius in $veil-radii {
@@ -65,6 +66,21 @@
       backdrop-filter: blur($radius);
       mask-image: linear-gradient(to top, transparent ($step - 1) * 10%, #000 ($step + 2) * 10%);
     }
+
+    /* Beneath a hero dither overlay the graded blur narrows to a soft dome hanging from the top edge, so it serves the navigation and leaves the field's marks sharp elsewhere. */
+    :global(html:has(canvas[data-dither-state]:not([data-dither-state="fallback"]))) & .veil > i:nth-child(#{$step}) {
+      mask-image: $dither-dome, linear-gradient(to top, transparent ($step - 1) * 10%, #000 ($step + 2) * 10%);
+      mask-composite: intersect;
+    }
+  }
+}
+
+/* Over the dithered hero, translucent hover surfaces on header controls blur the marks behind them; a light radius keeps them visibly out of focus. */
+:global(html:has(canvas[data-dither-state="ready"])) .header [data-slot="button"]:hover {
+  backdrop-filter: blur(1.25px);
+
+  @media (prefers-reduced-transparency: reduce) {
+    backdrop-filter: none;
   }
 }
 

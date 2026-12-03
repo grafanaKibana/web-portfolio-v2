@@ -4,9 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { clsx } from "clsx";
 import { animateMini } from "motion/react";
 import { BrandMark } from "@/components/brand-mark/brand-mark";
+import { activeDitherPreset } from "@/lib/dither/dither.config";
+import { orderedMaskRule } from "@/lib/dither/dither-mask";
+import { DitheredMark } from "./dithered-mark";
 import styles from "./opening-splash.module.scss";
 
 const MINIMUM_VISIBLE_MS = 1_800;
+const ditherTile = activeDitherPreset?.thresholdTile() ?? null;
+// A static mask draws repeating marks from the first paint; other presets draw on a canvas once the page hydrates.
+const markMaskRule = ditherTile ? orderedMaskRule('[data-slot="opening-splash"] [data-dither-mask]', ditherTile) : null;
 const SHELL_READINESS_DEADLINE_MS = 3_000;
 const IMAGE_READINESS_DEADLINE_MS = 8_000;
 const REVEAL_HANDOFF_MS = 200;
@@ -112,7 +118,7 @@ function waitForRequiredMarkers(onObserver: (observer: MutationObserver) => void
 }
 
 /**
- * Waits for parse-time images and the Home renderer to settle before the splash reveals the page.
+ * Waits for parse-time images, the Home renderer, and any marked pending surface to settle before the splash reveals the page.
  * @param signal - Releases readiness listeners when the splash exits or unmounts.
  */
 async function waitForOpeningImages(signal: AbortSignal) {
@@ -141,7 +147,25 @@ async function waitForOpeningImages(signal: AbortSignal) {
     renderer.addEventListener("opening-renderer-settled", settle);
     signal.addEventListener("abort", settle, { once: true });
   });
-  await Promise.all([rendering, Promise.allSettled(links.map(async (link) => {
+  // Surfaces still preparing their first frame, such as a hero overlay, mark themselves and clear the mark when settled.
+  const preparing = Array.from(document.querySelectorAll("[data-opening-pending]"), (surface) => new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const observer = new MutationObserver(() => {
+      if (!surface.hasAttribute("data-opening-pending")) settle();
+    });
+    /** Releases both subscriptions after the surface settles or the bounded splash deadline. */
+    function settle() {
+      observer.disconnect();
+      signal.removeEventListener("abort", settle);
+      resolve();
+    }
+    observer.observe(surface, { attributes: true, attributeFilter: ["data-opening-pending"] });
+    signal.addEventListener("abort", settle, { once: true });
+  }));
+  await Promise.all([rendering, ...preparing, Promise.allSettled(links.map(async (link) => {
     const image = new Image();
     image.decoding = "async";
     image.src = link.href;
@@ -152,10 +176,9 @@ async function waitForOpeningImages(signal: AbortSignal) {
 /**
  * Completes the pre-paint opening surface after required shell content is ready.
  *
- * @param role - YAML-authored primary role.
  * @returns The decorative splash markup until its exit completes.
  */
-export function OpeningSplash({ role }: { role: string }) {
+export function OpeningSplash() {
   const [phase, setPhase] = useState<SplashPhase>("inactive");
   const rootRef = useRef<HTMLDivElement>(null);
   const lifecycleRef = useRef<SplashLifecycle | null>(null);
@@ -335,9 +358,12 @@ export function OpeningSplash({ role }: { role: string }) {
       data-slot="opening-splash"
       data-state={phase}
     >
-      <div className="text-center">
-        <BrandMark className="mx-auto h-auto w-24 text-foreground md:w-32" />
-        <p className="m-0 mt-4 font-mono text-xs tracking-widest text-muted-foreground">{role}</p>
+      <div className={clsx(styles.mark, "relative mx-auto w-24 md:w-32")}>
+        {markMaskRule ? <style dangerouslySetInnerHTML={{ __html: markMaskRule }} /> : null}
+        <div data-dither-mask={markMaskRule ? "" : undefined}>
+          <BrandMark className="block h-auto w-full text-foreground" />
+        </div>
+        {markMaskRule ? null : <DitheredMark className="absolute inset-0 h-full w-full text-foreground" />}
       </div>
     </div>
   );

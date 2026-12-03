@@ -131,6 +131,12 @@ export const strictColocationZones = [
     message: "Import a Home component through its public entry.",
   })),
   {
+    target: ["./app/(home)/_components/hero/*", "./app/(home)/_components/hero/!(hero-dither)/**/*"],
+    from: "./app/(home)/_components/hero/hero-dither",
+    except: ["./hero-dither.tsx"],
+    message: "Import the hero dither through its public entry.",
+  },
+  {
     target: "./components/conversation/conversation.service.ts",
     from: "./components/conversation",
     except: [

@@ -10,8 +10,7 @@ export default function ArticleNotFound() {
     <NotFoundPage
       title="Article not found"
       description="The article you requested does not exist."
-      href="/articles"
-      linkLabel="View all articles"
+      link={{ href: "/articles", label: "View all articles" }}
     />
   );
 }

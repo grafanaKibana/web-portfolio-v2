@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { triggerAndPauseSurfaceMotion } from "./surface-motion";
+import { pauseSurfaceMotionDuring, triggerAndPauseSurfaceMotion } from "./surface-motion";
 
 type Reply = {
   done?: boolean;
@@ -352,7 +352,8 @@ async function readMobileFramePaint(surface: Locator): Promise<{
 async function finishMorph(surface: Locator): Promise<void> {
   await surface.evaluate((element) => {
     for (const animation of element.getAnimations({ subtree: true })) {
-      if (animation.timeline === document.timeline) animation.finish();
+      // An endless animation, such as a streaming indicator, cannot be finished and is not part of the morph.
+      if (animation.timeline === document.timeline && Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
     }
   });
 }
@@ -676,7 +677,13 @@ test.describe("mobile conversation smoke", () => {
     const opening = await triggerAndSampleSurfaceMotion(page.getByRole("button", { name: "Send", exact: true }));
     const surface = page.locator('[data-chat-surface][data-mobile="true"]');
     await expect(surface).toHaveAttribute("data-morph", "opening");
-    await page.keyboard.press("Escape");
+    // The closing motion is held at its first frame as it is created; left running, a slow run samples it late or after it has ended.
+    await pauseSurfaceMotionDuring(
+      page,
+      () => page.keyboard.press("Escape"),
+      '[data-chat-surface][data-mobile="true"] [data-conversation-composer] [data-slot="input-group"]',
+      "transform",
+    );
     const closing = await sampleClosingStart(surface);
     expect(closing.opacity).toBeCloseTo(opening.opacity, 3);
 
@@ -805,6 +812,8 @@ test.describe("mobile conversation smoke", () => {
   });
 
   test("@webkit mobile edge paint follows opening and closing composer motion in both themes", async ({ page }) => {
+    // Two complete open-and-close cycles, one per theme, need more than the default budget on a slow runner.
+    test.setTimeout(60_000);
     await page.emulateMedia({ reducedMotion: "no-preference" });
     for (const theme of ["light", "dark"] as const) {
       await page.evaluate((value) => { localStorage.setItem("theme", value); }, theme);
