@@ -230,33 +230,58 @@ function expectClipPathClose(actual: string, expected: string): void {
   actualValues.forEach((value, index) => { expect(value).toBeCloseTo(expectedValues[index] ?? Number.NaN, 4); });
 }
 
-/** Samples actual field-surface resizing while its controls fade independently.
+/** Mid-transition paint and control geometry of the entry field. */
+type EntryResizeSample = {
+  width: number; height: number; fullWidth: number; fullHeight: number;
+  clip: string; controlsWidth: number; controlsOpacity: number; accent: string;
+};
+
+/** Page-side handle of an armed entry-resize watch. */
+type EntryResizeWindow = Window & { entryResizeSample?: Promise<EntryResizeSample> };
+
+/** Samples field-surface resizing mid-transition, with the watch armed in the page before the trigger runs.
  * @param field - Entry wrapper whose surface should be transitioning.
+ * @param trigger - Pointer action that starts the transition.
  * @returns Mid-transition paint and control geometry.
  */
-async function sampleEntryResize(field: Locator) {
-  return field.evaluate(async (element) => {
+async function sampleEntryResize(field: Locator, trigger: () => Promise<void>): Promise<EntryResizeSample> {
+  // Arming returns before the trigger is sent, so a slow run can neither miss a short transition nor give up before a late one.
+  await field.evaluate((element) => {
     const paint = element.querySelector<HTMLElement>("[data-composer-surface]");
     const controls = element.querySelector<HTMLElement>("[data-composer-content]");
     if (!paint || !controls) throw new Error("Expected separate field paint and controls.");
-    for (let frame = 0; frame < 10; frame += 1) {
-      const animation = paint.getAnimations().find(({ effect }) =>
-        effect instanceof KeyframeEffect && effect.getKeyframes().some((keyframe) => keyframe.width !== undefined));
-      if (animation?.effect) {
-        const entry = element.closest("[data-edge-entry]") ?? element;
-        for (const current of entry.getAnimations({ subtree: true })) {
-          current.pause();
-          current.currentTime = Number(animation.effect.getTiming().duration) / 2;
+    /** Waits for the width transition, holds every entry animation at its midpoint, and measures.
+     * @returns Mid-transition paint and control geometry.
+     */
+    const watch = async (): Promise<EntryResizeSample> => {
+      const deadline = performance.now() + 5_000;
+      while (performance.now() < deadline) {
+        const animation = paint.getAnimations().find(({ effect, playState }) => playState !== "finished"
+          && effect instanceof KeyframeEffect && effect.getKeyframes().some((keyframe) => keyframe.width !== undefined));
+        if (animation?.effect) {
+          const entry = element.closest("[data-edge-entry]") ?? element;
+          for (const current of entry.getAnimations({ subtree: true })) {
+            current.pause();
+            current.currentTime = Number(animation.effect.getTiming().duration) / 2;
+          }
+          return { width: paint.getBoundingClientRect().width, height: paint.getBoundingClientRect().height,
+            fullWidth: element.getBoundingClientRect().width, fullHeight: element.getBoundingClientRect().height,
+            clip: getComputedStyle(element).clipPath, controlsWidth: controls.getBoundingClientRect().width, controlsOpacity: Number(getComputedStyle(controls).opacity),
+            accent: getComputedStyle(paint.querySelector("[data-composer-accent]") ?? paint).opacity };
         }
-        return { width: paint.getBoundingClientRect().width, height: paint.getBoundingClientRect().height,
-          fullWidth: element.getBoundingClientRect().width, fullHeight: element.getBoundingClientRect().height,
-          clip: getComputedStyle(element).clipPath, controlsWidth: controls.getBoundingClientRect().width, controlsOpacity: Number(getComputedStyle(controls).opacity),
-          accent: getComputedStyle(paint.querySelector("[data-composer-accent]") ?? paint).opacity };
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); });
       }
-      await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve(); }); });
-    }
-    throw new Error("Expected an active field width transition.");
+      throw new Error("Expected an active field width transition.");
+    };
+    const sample = watch();
+    // A trigger that throws leaves the watch unobserved; its failure must not surface as an unhandled rejection.
+    sample.catch(() => undefined);
+    (window as EntryResizeWindow).entryResizeSample = sample;
   });
+  await trigger();
+  const sample = await field.page().evaluate(() => (window as EntryResizeWindow).entryResizeSample);
+  if (!sample) throw new Error("Expected an armed entry-resize watch.");
+  return sample;
 }
 
 /** Completes document-timeline animations owned by one surface morph.
@@ -416,8 +441,7 @@ test.describe("conversation smoke", () => {
     const paint = entry.locator("[data-composer-surface]");
     await expect(page.getByRole("textbox", { name: "Your question" })).toBeHidden();
     await expect(paint).toHaveCSS("box-shadow", "none");
-    await entry.hover();
-    const revealSample = await sampleEntryResize(field);
+    const revealSample = await sampleEntryResize(field, () => entry.hover());
     expect(revealSample.clip).toBe("none");
     expect(revealSample.width).toBeGreaterThan(120);
     expect(revealSample.width).toBeLessThan(revealSample.fullWidth);
@@ -439,8 +463,7 @@ test.describe("conversation smoke", () => {
     await expect(paint).not.toHaveCSS("box-shadow", "none");
 
     await finishMorph(entry);
-    await page.mouse.move(8, 8);
-    const hideSample = await sampleEntryResize(field);
+    const hideSample = await sampleEntryResize(field, () => page.mouse.move(8, 8));
     expect(hideSample.accent).toBe("0");
     expect(hideSample.controlsOpacity).toBe(0);
     expect(hideSample.clip).toBe("none");
