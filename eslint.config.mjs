@@ -22,6 +22,7 @@ const commonTargets = [
   "./components",
   "./lib",
   "./app/layout.tsx",
+  "./app/opengraph-image.tsx",
   "./app/robots.ts",
   "./app/sitemap.ts",
   "./mdx-components.tsx",

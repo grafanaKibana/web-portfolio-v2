@@ -5,7 +5,9 @@ import sharp from "sharp";
 import { heroFadeStops } from "../app/(home)/_components/hero/hero-background.config.ts";
 
 import {
+  ditherField,
   encodeHeroFade,
+  encodeMarks,
   encodeStillImage,
   quantizeRgba,
   reduceField,
@@ -138,4 +140,49 @@ test("field reduction averages whole blocks into opaque RGB", () => {
   assert.deepEqual([...reduced.pixels.slice(0, 2)], [10, 40]);
   assert.deepEqual([...reduced.pixels.slice(3, 5)], [200, 40]);
   assert.equal(reduced.pixels[2], Math.round((0 + 1 + 2 + 3 + 8 + 9 + 10 + 11 + 16 + 17 + 18 + 19 + 24 + 25 + 26 + 27) / 16));
+});
+
+/**
+ * Builds a synthetic dither look whose even columns mark at almost any coverage and odd columns at almost none.
+ * @param faded - Share of the page color applied to every cell.
+ * @returns Look settings for `ditherField`.
+ */
+function ditherLook(faded) {
+  return {
+    ramp: [[0, 0, 0], [1, 1, 1]],
+    range: [0, 1],
+    tone: { depth: 0.2, contrast: 1, bias: 0, strength: 1, fade: "thin" },
+    page: [0.5, 0.25, 0.75],
+    /**
+     * Alternates near-zero and near-one thresholds by column.
+     * @param column - Cell column.
+     * @returns The cell's threshold.
+     */
+    threshold: (column) => (column % 2 === 0 ? 0.01 : 0.99),
+    /** @returns The uniform page-color share. */
+    fade: () => faded,
+  };
+}
+
+test("dithered cells take the ink-side tone only where coverage reaches their threshold", () => {
+  const field = new Uint8ClampedArray(4 * 3).fill(128);
+  const marks = ditherField(field, 4, 1, ditherLook(0));
+  const tones = [0, 3, 6, 9].map((offset) => marks[offset]);
+  assert.deepEqual([tones[0], tones[1]], [tones[2], tones[3]]);
+  assert.ok(tones[0] > 128 && tones[1] < 128);
+});
+
+test("fully faded cells settle on the page color whatever the field holds", () => {
+  const field = Uint8ClampedArray.from([0, 0, 0, 255, 255, 255, 40, 160, 90]);
+  const marks = ditherField(field, 3, 1, ditherLook(1));
+  assert.deepEqual([...marks], [128, 64, 191, 128, 64, 191, 128, 64, 191]);
+});
+
+test("encoded marks repeat each cell over a whole-pixel square", async () => {
+  const cells = Uint8ClampedArray.from([10, 20, 30, 200, 210, 220]);
+  const decoded = await sharp(await encodeMarks(cells, 2, 1, 3)).raw().toBuffer({ resolveWithObject: true });
+  assert.deepEqual([decoded.info.width, decoded.info.height], [6, 3]);
+  for (let pixel = 0; pixel < 18; pixel += 1) {
+    assert.deepEqual([...decoded.data.subarray(pixel * 3, pixel * 3 + 3)], pixel % 6 < 3 ? [10, 20, 30] : [200, 210, 220]);
+  }
 });

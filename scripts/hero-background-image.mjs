@@ -130,3 +130,73 @@ export async function encodeHeroFade(stops) {
     .webp({ lossless: true })
     .toBuffer();
 }
+
+/**
+ * Redraws a reduced field as ordered two-tone marks with the hero dither's tone mapping, without ambient motion.
+ * @param field - Opaque RGB bytes, one pixel per mark cell.
+ * @param columns - Cells across.
+ * @param rows - Cells down.
+ * @param look - Normalized ramp from the page end to the ink end, field brightness mapped to zero and full ink, preset tone, page color, cell thresholds, and the page fade at a normalized position.
+ * @returns Opaque RGB bytes, one pixel per cell.
+ */
+export function ditherField(field, columns, rows, look) {
+  const { ramp, range: [near, far], tone, page, threshold, fade } = look;
+  const output = new Uint8ClampedArray(columns * rows * 3);
+  /**
+   * Limits a value to the unit interval.
+   * @param value - Any number.
+   * @returns The nearest value between zero and one.
+   */
+  const clamp = (value) => Math.min(Math.max(value, 0), 1);
+  /**
+   * Blends two colors channel by channel.
+   * @param from - Color at zero.
+   * @param to - Color at one.
+   * @param amount - Share of the second color.
+   * @returns The blended color.
+   */
+  const mix = (from, to, amount) => from.map((channel, index) => channel + (to[index] - channel) * amount);
+  /**
+   * Reads the ramp between its evenly spaced stops.
+   * @param value - Tone, clamped to the unit interval.
+   * @returns The interpolated ramp color.
+   */
+  const rampAt = (value) => {
+    const position = clamp(value) * (ramp.length - 1);
+    const index = Math.min(Math.floor(position), ramp.length - 2);
+    return mix(ramp[index], ramp[index + 1], position - index);
+  };
+  const thin = tone.fade === "thin";
+  for (let row = 0; row < rows; row += 1) {
+    for (let column = 0; column < columns; column += 1) {
+      const offset = (row * columns + column) * 3;
+      const color = [field[offset] / 255, field[offset + 1] / 255, field[offset + 2] / 255];
+      const faded = fade((column + 0.5) / columns, (row + 0.5) / rows);
+      const settled = mix(color, page, faded);
+      const luma = 0.2126 * color[0] + 0.7152 * color[1] + 0.0722 * color[2];
+      let ink = clamp((clamp((luma - near) / (far - near)) - 0.5) * tone.contrast + 0.5 + tone.bias);
+      if (thin) ink *= 1 - faded;
+      const coverage = (0.5 + (ink - 0.5) * 0.7) * clamp(ink / 0.1) ** 2 * (3 - 2 * clamp(ink / 0.1));
+      const low = thin ? mix(rampAt(ink - tone.depth), settled, faded) : rampAt(ink - tone.depth);
+      const mark = coverage >= threshold(column, row) ? rampAt(ink + tone.depth) : low;
+      const result = mix(settled, thin ? mark : mix(mark, settled, faded), tone.strength);
+      for (let channel = 0; channel < 3; channel += 1) output[offset + channel] = Math.round(result[channel] * 255);
+    }
+  }
+  return output;
+}
+
+/**
+ * Encodes one-pixel-per-cell marks as a lossless image with square cells of a whole pixel size.
+ * @param cells - Opaque RGB bytes, one pixel per cell.
+ * @param columns - Cells across.
+ * @param rows - Cells down.
+ * @param size - Cell side in output pixels.
+ * @returns PNG bytes.
+ */
+export async function encodeMarks(cells, columns, rows, size) {
+  return sharp(cells, { raw: { width: columns, height: rows, channels: 3 } })
+    .resize(columns * size, rows * size, { kernel: "nearest" })
+    .png({ compressionLevel: 9, palette: false })
+    .toBuffer();
+}

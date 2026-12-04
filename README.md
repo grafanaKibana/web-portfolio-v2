@@ -26,13 +26,13 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). The `predev` script generates hero backgrounds. To serve a production build, run `npm run build`, then `npm start`.
+Open [localhost:3000](http://localhost:3000). The `predev` script generates hero backgrounds and the field behind social cards. To serve a production build, run `npm run build`, then `npm start`.
 
 Live Ask requires server-only `ASK_API_KEY` in `.env.local` or the platform environment. The Ask API guide below documents endpoint, model, and completion-limit defaults and overrides. Page browsing does not require that key. Optional server-only `GITHUB_TOKEN` enables pull-request activity rows; public contribution data can render without it. Keep both credentials out of `NEXT_PUBLIC_` variables.
 
 ## How it works
 
-Next.js Server Components load validated local content. [portfolio.yaml](content/portfolio.yaml) supplies profile and Home records. Project and article loaders validate MDX slugs and metadata, then supply a fixed set of static detail routes. Unknown slugs return a 404. Client components add theme, navigation, and conversation behavior.
+Next.js Server Components load validated local content. [portfolio.yaml](content/portfolio.yaml) supplies profile and Home records. Project and article loaders validate MDX slugs and metadata, then supply a fixed set of static detail routes. Unknown slugs return a 404. Client components add theme, navigation, and conversation behavior. The site and each article serve a generated Open Graph card from the [social image renderer](lib/seo/social-image/social-image.tsx); other routes inherit the site card.
 
 Ask loads the validated public portfolio corpus, adds bounded optional activity data, and makes a structured model request. It streams answer text followed by validated local citations and follow-ups, and stores no transcript on the server. Optional metrics failures retain curated content rather than removing project pages.
 
