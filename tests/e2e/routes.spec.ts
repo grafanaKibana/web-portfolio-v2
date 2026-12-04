@@ -5,8 +5,8 @@ import { getSiteOrigin } from "@/lib/seo/site-url";
 const siteOrigin = getSiteOrigin();
 
 const collections = [
-  { path: "/articles", rowSlot: "article-row", returnLabel: "All articles" },
-  { path: "/projects", rowSlot: "project-row", returnLabel: "All projects" },
+  { path: "/articles", rowSlot: "article-row", returnLabel: "All articles", ownCard: true },
+  { path: "/projects", rowSlot: "project-row", returnLabel: "All projects", ownCard: false },
 ] as const;
 const staticRoutes = ["/accessibility", "/privacy", "/terms", "/for-robots"] as const;
 
@@ -79,6 +79,8 @@ test("visitor routes and discovered details resolve semantically", async ({ page
       expect(detailResponse?.status()).toBe(200);
       await expectSemanticPage(page);
       await expect(page.locator("main#main > article")).toBeVisible();
+      const card = await page.locator('meta[property="og:image"]').getAttribute("content") ?? "";
+      expect(new URL(card, page.url()).pathname.startsWith(`${path}/`)).toBe(collection.ownCard);
     }
   }
 
