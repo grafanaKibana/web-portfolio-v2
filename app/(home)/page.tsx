@@ -1,3 +1,5 @@
+import type { Metadata, ResolvingMetadata } from "next";
+
 import { HomeAbout } from "@/app/(home)/_components/about/about";
 import { HomeCodeActivity } from "@/app/(home)/_components/code-activity/code-activity";
 import { HomeContact } from "@/app/(home)/_components/contact/contact";
@@ -10,6 +12,20 @@ import { HomeWriting } from "@/app/(home)/_components/writing/writing";
 
 /** Refresh interval for server-rendered Home content, in seconds. */
 export const revalidate = 300;
+
+/**
+ * Pins Home's canonical and sharing URL to the site root; the inherited relative URL resolves to /index when the host regenerates this page.
+ *
+ * @param _props - Unused route props.
+ * @param parent - Resolved metadata containing inherited Open Graph defaults and the site card.
+ * @returns Metadata overriding only the canonical and sharing URL.
+ */
+export async function generateMetadata(_props: PageProps<"/">, parent: ResolvingMetadata): Promise<Metadata> {
+  return {
+    alternates: { canonical: "/" },
+    openGraph: { ...(await parent).openGraph, url: "/" },
+  };
+}
 
 /**
  * Composes the ordered sections of the portfolio Home route.
