@@ -5,8 +5,8 @@ import { getSiteOrigin } from "@/lib/seo/site-url";
 const siteOrigin = getSiteOrigin();
 
 const collections = [
-  { path: "/articles", rowSlot: "article-row", returnLabel: "All articles", ownCard: true },
-  { path: "/projects", rowSlot: "project-row", returnLabel: "All projects", ownCard: false },
+  { path: "/articles", rowSlot: "article-row", returnLabel: "All articles" },
+  { path: "/projects", rowSlot: "project-row", returnLabel: "All projects" },
 ] as const;
 const staticRoutes = ["/accessibility", "/privacy", "/terms", "/for-robots"] as const;
 
@@ -26,7 +26,7 @@ async function discoverDetailPaths(page: Page, rowSlot: string) {
 }
 
 /**
- * Verifies the semantic page frame and the social card shared by visitor-facing routes.
+ * Verifies the semantic page frame of a visitor-facing route and that it publishes its own social card.
  *
  * @param page - Rendered route.
  */
@@ -53,6 +53,7 @@ async function expectSemanticPage(page: Page) {
   const image = page.locator('meta[property="og:image"]');
   await expect(image).toHaveCount(1);
   const imageUrl = new URL(await image.getAttribute("content") ?? "", page.url());
+  expect(imageUrl.pathname.startsWith(`${new URL(page.url()).pathname.replace(/\/$/u, "")}/opengraph-image`)).toBe(true);
   const card = await page.request.get(`${imageUrl.pathname}${imageUrl.search}`);
   expect(card.status()).toBe(200);
   expect(card.headers()["content-type"]).toBe("image/png");
@@ -79,8 +80,6 @@ test("visitor routes and discovered details resolve semantically", async ({ page
       expect(detailResponse?.status()).toBe(200);
       await expectSemanticPage(page);
       await expect(page.locator("main#main > article")).toBeVisible();
-      const card = await page.locator('meta[property="og:image"]').getAttribute("content") ?? "";
-      expect(new URL(card, page.url()).pathname.startsWith(`${path}/`)).toBe(collection.ownCard);
     }
   }
 

@@ -5,20 +5,24 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 
+import { profile } from "../../content/portfolio/server";
+import { getSiteOrigin } from "../site-url";
 import { socialImageColors, socialImageSize } from "./social-image.config";
 
 /** Text one social card sets over the shared field. */
 export interface SocialCard {
   /** Largest line of the card. */
   title: string;
-  /** Name set beside the mark when the title is not already the name. */
-  byline?: string | undefined;
   /** Monospace line above the title. */
   eyebrow?: string | undefined;
-  /** Sentence under the title. */
+  /** Sentence under the title, cut after three lines. */
   lead?: string | undefined;
-  /** Monospace line under the title. */
-  meta?: string | undefined;
+}
+
+/** Identity every card carries around its own text. */
+export interface SocialIdentity {
+  /** Name set beside the mark, left out on a card whose title is already the name. */
+  byline?: string | undefined;
   /** Site host set opposite the mark. */
   host?: string | undefined;
 }
@@ -44,10 +48,11 @@ export class SocialImageRenderer {
   private assets: ReturnType<SocialImageRenderer["load"]> | undefined;
 
   /**
-   * Points the renderer at the repository that holds its field, mark, and fonts.
+   * Gives the renderer its identity and the repository that holds its field, mark, and fonts.
+   * @param identity - Name and host shared by every card.
    * @param root - Repository root directory.
    */
-  constructor(private readonly root = process.cwd()) {}
+  constructor(private readonly identity: SocialIdentity, private readonly root = process.cwd()) {}
 
   /**
    * Reads the field, the mark, and the font files once.
@@ -82,6 +87,7 @@ export class SocialImageRenderer {
     const { field, mark, fonts } = await (this.assets ??= this.load());
     const { width, height } = socialImageSize;
     const mono = { fontFamily: "Geist Mono", fontSize: 24, color: socialImageColors.muted };
+    const { byline, host } = this.identity;
 
     return new ImageResponse(
       (
@@ -90,15 +96,14 @@ export class SocialImageRenderer {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
               <img src={mark} alt="" width={48} height={42} />
-              {card.byline ? <div style={{ fontSize: 30, fontWeight: 500 }}>{card.byline}</div> : null}
+              {byline && byline !== card.title ? <div style={{ fontSize: 30, fontWeight: 500 }}>{byline}</div> : null}
             </div>
-            {card.host ? <div style={mono}>{card.host}</div> : null}
+            {host ? <div style={mono}>{host}</div> : null}
           </div>
           <div style={{ display: "flex", flexDirection: "column" }}>
             {card.eyebrow ? <div style={{ ...mono, marginBottom: 20 }}>{card.eyebrow}</div> : null}
             <div style={{ fontSize: resolveTitleSize(card.title), fontWeight: 600, lineHeight: 1.12, letterSpacing: "-0.025em", display: "block", lineClamp: 4 }}>{card.title}</div>
-            {card.lead ? <div style={{ marginTop: 20, fontSize: 40, fontWeight: 500, color: socialImageColors.content }}>{card.lead}</div> : null}
-            {card.meta ? <div style={{ ...mono, marginTop: 28 }}>{card.meta}</div> : null}
+            {card.lead ? <div style={{ marginTop: 20, fontSize: 36, fontWeight: 500, lineHeight: 1.3, color: socialImageColors.content, display: "block", lineClamp: 3 }}>{card.lead}</div> : null}
           </div>
         </div>
       ),
@@ -107,5 +112,7 @@ export class SocialImageRenderer {
   }
 }
 
-/** Shared renderer for every route's social card. */
-export const socialImages = new SocialImageRenderer();
+const origin = getSiteOrigin();
+
+/** Shared renderer for every route's social card, carrying the portfolio's name and deployment host. */
+export const socialImages = new SocialImageRenderer({ byline: profile.name, host: origin ? new URL(origin).host : undefined });

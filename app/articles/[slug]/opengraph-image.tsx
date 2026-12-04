@@ -1,6 +1,4 @@
 import { getArticleSlugs, loadArticle } from "@/lib/content/articles/server";
-import { profile } from "@/lib/content/portfolio/server";
-import { getSiteOrigin } from "@/lib/seo/site-url";
 import { socialImages } from "@/lib/seo/social-image/social-image";
 import { socialImageSize } from "@/lib/seo/social-image/social-image.config";
 
@@ -28,12 +26,8 @@ export default async function OpenGraphImage({ params }: { params: Promise<{ slu
   const article = await loadArticle((await params).slug);
   if (!article) return new Response(null, { status: 404 });
 
-  const origin = getSiteOrigin();
   return socialImages.render({
-    byline: profile.name,
     eyebrow: `${publishedDate.format(new Date(`${article.metadata.published}T00:00:00Z`))}, ${String(article.readingMinutes)} min read`,
     title: article.metadata.title,
-    meta: article.metadata.tags?.join(", "),
-    host: origin ? new URL(origin).host : undefined,
   });
 }

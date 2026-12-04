@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
 /** Search and sharing metadata for the accessibility statement. */
-export const metadata: Metadata = {
+export const metadata = {
   title: "Accessibility",
   description: "Accessibility measures, current assessment status, known limitations, and feedback contact for this portfolio.",
-};
+} satisfies Metadata;
 
 /**
  * Renders the portfolio accessibility statement.
