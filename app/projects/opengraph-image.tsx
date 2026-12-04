@@ -13,9 +13,9 @@ export const size = socialImageSize;
 export const contentType = "image/png";
 
 /**
- * Draws the social card for the project collection from the page's own title and description.
+ * Draws the social card for the project collection from the page's own title.
  * @returns The card as a PNG response.
  */
 export default function OpenGraphImage() {
-  return socialImages.render({ title: metadata.title, lead: metadata.description });
+  return socialImages.render({ title: metadata.title });
 }
