@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
 /** Search and sharing metadata for the terms and conditions. */
-export const metadata: Metadata = {
+export const metadata = {
   title: "Terms & Conditions",
   description: "Terms for using this personal portfolio and understanding source-code rights in linked repositories.",
-};
+} satisfies Metadata;
 
 /**
  * Renders the terms for using the portfolio.

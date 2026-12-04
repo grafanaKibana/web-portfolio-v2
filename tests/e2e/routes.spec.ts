@@ -26,7 +26,7 @@ async function discoverDetailPaths(page: Page, rowSlot: string) {
 }
 
 /**
- * Verifies the semantic page frame shared by visitor-facing routes.
+ * Verifies the semantic page frame of a visitor-facing route and that it publishes its own social card.
  *
  * @param page - Rendered route.
  */
@@ -49,6 +49,17 @@ async function expectSemanticPage(page: Page) {
     expect(canonicalUrl.origin).toBe(siteOrigin);
     expect(new URL(canonicalHref).href).toBe(canonicalUrl.href);
     expect(new URL(sharingHref).href).toBe(canonicalUrl.href);
+  }
+  const image = page.locator('meta[property="og:image"]');
+  await expect(image).toHaveCount(1);
+  const imageUrl = new URL(await image.getAttribute("content") ?? "", page.url());
+  expect(imageUrl.pathname.startsWith(`${new URL(page.url()).pathname.replace(/\/$/u, "")}/opengraph-image`)).toBe(true);
+  const card = await page.request.get(`${imageUrl.pathname}${imageUrl.search}`);
+  expect(card.status()).toBe(200);
+  expect(card.headers()["content-type"]).toBe("image/png");
+  const bytes = await card.body();
+  for (const [dimension, offset] of [["width", 16], ["height", 20]] as const) {
+    await expect(page.locator(`meta[property="og:image:${dimension}"]`)).toHaveAttribute("content", String(bytes.readUInt32BE(offset)));
   }
 }
 

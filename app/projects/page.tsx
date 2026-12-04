@@ -10,10 +10,10 @@ import { ProjectMetricsService } from "./_lib/project-metrics";
 const projectMetrics = new ProjectMetricsService();
 
 /** Search and sharing metadata for the project collection. */
-export const metadata: Metadata = {
+export const metadata = {
   title: "Projects",
   description: home.projects.indexDescription,
-};
+} satisfies Metadata;
 
 /**
  * Loads and renders the statically discovered project listing.

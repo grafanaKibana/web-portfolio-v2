@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 
 /** Search and sharing metadata for the privacy policy. */
-export const metadata: Metadata = {
+export const metadata = {
   title: "Privacy Policy",
   description: "How this portfolio handles analytics, AI questions, performance measurements, and information sent by email.",
-};
+} satisfies Metadata;
 
 /**
  * Renders the portfolio privacy policy.

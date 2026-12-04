@@ -4,7 +4,10 @@ import sharp from "sharp";
 import { paintRecipe } from "../components/gradient-background/upstream/feral-gradient-runtime.jsx";
 import { normalizeGradient } from "../components/gradient-background/gradient-background.helpers.ts";
 import { heroDarkStillOptions, heroFadeStops, heroPalettes, heroStillOptions } from "../app/(home)/_components/hero/hero-background.config.ts";
-import { encodeHeroFade, encodeSmoothedField, encodeStillImage, StillCanvas } from "./hero-background-image.mjs";
+import { hexToRgb, lumaOf, resolveDitherRamp, resolveLumaRange } from "../app/(home)/_components/hero/hero-dither/hero-dither.helpers.ts";
+import { activeDitherPreset } from "../lib/dither/dither.config.ts";
+import { socialField } from "../lib/seo/social-image/social-image.config.ts";
+import { ditherField, encodeHeroFade, encodeMarks, encodeSmoothedField, encodeStillImage, reduceField, StillCanvas } from "./hero-background-image.mjs";
 
 /**
  * Paints the Still field at 6× native detail, retaining its original 32:21 composition.
@@ -20,7 +23,37 @@ async function field(colors, options) {
   return {
     full: await encodeStillImage(canvas.pixels, canvas.width, canvas.height),
     smooth: await encodeSmoothedField(canvas.pixels, canvas.width, canvas.height),
+    pixels: canvas.pixels,
+    width: canvas.width,
+    height: canvas.height,
   };
+}
+
+/**
+ * Draws the dark field behind social cards as the active preset's marks, thinning toward the card's text.
+ * @param source - Painted dark field with its high-precision pixels.
+ * @returns Lossless PNG bytes at the social card size.
+ */
+async function socialCardField(source) {
+  const { columns, rows, cell, page, fade } = socialField;
+  const factor = source.width / columns;
+  const top = Math.floor((source.height - rows * factor) / 2);
+  const band = source.pixels.subarray(top * source.width * 4, (top + rows * factor) * source.width * 4);
+  const cells = reduceField(band, source.width, rows * factor, factor).pixels;
+  const lumas = [];
+  for (let index = 0; index < cells.length; index += 3) lumas.push(lumaOf([cells[index] / 255, cells[index + 1] / 255, cells[index + 2] / 255]));
+  const tile = activeDitherPreset?.thresholdTile();
+  const marks = tile && activeDitherPreset
+    ? ditherField(cells, columns, rows, {
+      ramp: resolveDitherRamp(heroPalettes.dark, [0, 0, 0], 0, "dark"),
+      range: resolveLumaRange(lumas, "dark"),
+      tone: activeDitherPreset.tone,
+      page: hexToRgb(page),
+      threshold: tile.threshold,
+      fade,
+    })
+    : cells;
+  return encodeMarks(marks, columns, rows, cell);
 }
 
 /** Reproduces the upstream seeded monochrome tile; CSS retains the requested noise opacity.
@@ -51,8 +84,11 @@ const noise = await noiseTile();
 const fade = await encodeHeroFade(heroFadeStops);
 let totalBytes = 0;
 const outputs = { light: light.full, dark: dark.full, "light-smooth": light.smooth, "dark-smooth": dark.smooth, noise, fade };
-for (const [name, output] of Object.entries(outputs)) {
-  const destination = new URL(`hero-${name}.generated.webp`, directory);
+const destinations = [
+  ...Object.entries(outputs).map(([name, output]) => [new URL(`hero-${name}.generated.webp`, directory), output]),
+  [new URL("../lib/seo/social-image/social-field.generated.png", import.meta.url), await socialCardField(dark)],
+];
+for (const [destination, output] of destinations) {
   const previous = await readFile(destination).catch(() => null);
   if (process.argv.includes("--check")) {
     if (!previous?.equals(output)) throw new Error("Hero images are stale. Run npm run generate:hero-backgrounds.");

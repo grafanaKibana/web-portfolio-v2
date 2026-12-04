@@ -10,10 +10,10 @@ const publishedDate = new Intl.DateTimeFormat("en", {
 });
 
 /** Search and sharing metadata for the article collection. */
-export const metadata: Metadata = {
+export const metadata = {
   title: "Articles",
   description: home.writing.indexDescription,
-};
+} satisfies Metadata;
 
 /**
  * Loads and renders the statically discovered article listing.

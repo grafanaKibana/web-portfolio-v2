@@ -18,12 +18,16 @@ const routeScopes = [
   "./app/for-robots",
   "./app/api/ask",
 ];
+const rootEntries = [
+  "./app/layout.tsx",
+  "./app/opengraph-image.tsx",
+  "./app/robots.ts",
+  "./app/sitemap.ts",
+];
 const commonTargets = [
   "./components",
   "./lib",
-  "./app/layout.tsx",
-  "./app/robots.ts",
-  "./app/sitemap.ts",
+  ...rootEntries,
   "./mdx-components.tsx",
 ];
 const componentOwners = [
@@ -105,9 +109,7 @@ export const strictColocationZones = [
       `./components/!(${name})/**/*`,
       "./lib",
       ...routeScopes,
-      "./app/layout.tsx",
-      "./app/robots.ts",
-      "./app/sitemap.ts",
+      ...rootEntries,
       "./mdx-components.tsx",
     ],
     from: `./components/${name}`,
