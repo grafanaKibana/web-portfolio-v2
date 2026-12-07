@@ -7,6 +7,8 @@ This repository is Nikita Reshetnik's portfolio, built with Next.js App Router, 
 - Read [README.md](README.md) for the directory map and [package.json](package.json) for installed versions and available commands.
 - Follow [DESIGN.md](DESIGN.md) for design intent, content voice, and interaction behavior. Code owns exact visual values; validated records and MDX under `content/` own portfolio facts.
 - Read the relevant installed Next.js guidance before changing framework behavior. Keep documentation aligned with changes to its owned contracts.
+- Use the zero-slop skill for prose people read: docs, MDX articles, issues, pull request descriptions and comments. Keep every fact, name, link and code span. A hook in Claude Code and Codex scores changed Markdown and `gh` issue or pull request bodies and asks for a revision at 30/100 or above.
+- Agent skills and hooks come from `.rulesync/` and `rulesync.jsonc`. Edit those and run `npx rulesync install` after changing sources; the pre-commit hook in `.githooks` regenerates and stages the outputs. Never edit the generated `.claude/skills`, `.agents/skills`, `.codex/hooks.json` or the hooks in `.claude/settings.json`.
 
 ## Working agreements
 

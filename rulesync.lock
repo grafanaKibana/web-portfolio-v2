@@ -1,0 +1,19 @@
+{
+  "lockfileVersion": 1,
+  "sources": {
+    "manavmishra/zeroslop": {
+      "requestedRef": "main",
+      "resolvedRef": "d53bfa56278d40685eeaa0ac0c3b4b633362caa4",
+      "resolvedAt": "2026-12-07T15:54:18.504Z",
+      "skills": {
+        "zero-slop": {
+          "integrity": "sha256-875529ae6b752a2c355c510718296d9602f0fdcf122d82a2b6d95d506b816f32"
+        }
+      },
+      "skillSelection": [
+        "zero-slop"
+      ],
+      "skillsPath": "skills"
+    }
+  }
+}
