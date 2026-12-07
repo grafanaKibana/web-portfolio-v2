@@ -7,6 +7,7 @@ This repository is Nikita Reshetnik's portfolio, built with Next.js App Router, 
 - Read [README.md](README.md) for the directory map and [package.json](package.json) for installed versions and available commands.
 - Follow [DESIGN.md](DESIGN.md) for design intent, content voice, and interaction behavior. Code owns exact visual values; validated records and MDX under `content/` own portfolio facts.
 - Read the relevant installed Next.js guidance before changing framework behavior. Keep documentation aligned with changes to its owned contracts.
+- Use the zero-slop skill for prose people read: docs, MDX articles, issues, pull request descriptions and comments. Keep every fact, name, link and code span. In Claude Code a hook scores changed Markdown and `gh` issue or pull request bodies and asks for a revision at 30/100 or above.
 
 ## Working agreements
 

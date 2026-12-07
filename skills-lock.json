@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "zero-slop": {
+      "commit": "d53bfa56278d40685eeaa0ac0c3b4b633362caa4",
+      "computedHash": "b5159599d762cb01832171a5f242c3a843479579f466c6e2785dbcb938476421",
+      "ref": "main",
+      "skillPath": "skills/zero-slop/SKILL.md",
+      "source": "manavmishra/ZeroSlop",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
