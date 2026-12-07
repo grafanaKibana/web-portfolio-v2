@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Regenerates agent configs when a rulesync source is staged, then stages every
+# generated output so the commit carries sources and outputs together.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+
+sources=(.rulesync rulesync.jsonc rulesync.lock)
+git diff --cached --quiet -- "${sources[@]}" && exit 0
+
+# Generated files must come from the staged sources only.
+if ! git diff --quiet -- "${sources[@]}" \
+    || [[ -n "$(git ls-files --others --exclude-standard -- "${sources[@]}")" ]]; then
+    echo "[pre-commit] rulesync sources have unstaged changes; stage or stash them, then commit again." >&2
+    exit 1
+fi
+
+echo "[pre-commit] Regenerating agent configs from .rulesync..."
+# A throwaway output root names every generated path, so outputs left
+# unstaged by an earlier run are staged too.
+probe="$(mktemp -d)"
+trap 'rm -rf "$probe"' EXIT
+if ! npx --yes rulesync@latest generate --silent --output-roots "$probe" \
+    || ! npx --yes rulesync@latest generate --silent; then
+    echo "[pre-commit] rulesync generate failed; run it manually, then commit again." >&2
+    exit 1
+fi
+(cd "$probe" && find . -type f) | sed 's|^\./||' | while IFS= read -r file; do
+    [[ -e "$file" ]] && git --literal-pathspecs add -- "$file"
+done
+echo "[pre-commit] Agent configs regenerated and staged"

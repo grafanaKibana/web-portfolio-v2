@@ -27,7 +27,8 @@
     "test:e2e": "playwright test",
     "test:e2e:dev": "playwright test --config=playwright.dev.config.ts",
     "test:ask": "node --conditions=react-server --import tsx --test \"app/api/ask/**/*.server.test.{ts,tsx,mjs}\"",
-    "test:conversation": "node --import tsx --test \"components/conversation/**/*.test.{ts,tsx,mjs}\""
+    "test:conversation": "node --import tsx --test \"components/conversation/**/*.test.{ts,tsx,mjs}\"",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
