@@ -1,12 +1,17 @@
 ---
 name: zero-slop
-license: MIT
+description: >-
+  Edit drafts into natural prose, inspect AI-sounding patterns, or review how a
+  specified audience might respond passage by passage. Zero Slop runs inside the
+  user's existing AI assistant with local tools that protect source details. Use
+  for humanizing or de-slopping writing, polishing outward-facing prose, social
+  drafts, final editorial checks, or an explicit simulated reader review.
+  Preserve facts, voice and format; reader simulations are hypotheses, not human
+  feedback.
 metadata:
-  version: "2.12.43"
+  version: 2.12.43
   author: manavmishra
-description: Edit drafts into natural prose, inspect AI-sounding patterns, or review how a specified audience might respond passage by passage. Zero Slop runs inside the user's existing AI assistant with local tools that protect source details. Use for humanizing or de-slopping writing, polishing outward-facing prose, social drafts, final editorial checks, or an explicit simulated reader review. Preserve facts, voice and format; reader simulations are hypotheses, not human feedback.
 ---
-
 # Zero Slop
 
 A linter for the AI accent. The things that make prose read as machine-written

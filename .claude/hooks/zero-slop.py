@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Zero Slop gate for agent-written prose.
 
-PostToolUse on Write/Edit: scores a changed Markdown file and, once per file per
+PostToolUse on Write/Edit (Claude Code) or apply_patch (Codex): scores changed
+Markdown files and, once per file per
 session, asks the agent to revise flagged prose.
 PreToolUse on Bash: scores the body of `gh issue|pr create|edit|comment` and
 denies the first attempt of a body at or above the gate; resending the same
@@ -27,10 +28,13 @@ BODY_FILE_FLAGS = {"--body-file", "-F"}
 STATE = Path(tempfile.gettempdir()) / "zero-slop-hook.json"
 
 
+ROOT = Path(__file__).resolve().parents[2]
+
+
 def scorer():
-    for base in (os.environ.get("CLAUDE_PROJECT_DIR"), str(Path.home())):
-        if base:
-            path = Path(base, ".claude/skills/zero-slop/scripts/slopscore.py")
+    for base in (ROOT, Path.home()):
+        for skills in (".claude/skills", ".agents/skills"):
+            path = base / skills / "zero-slop/scripts/slopscore.py"
             if path.is_file():
                 return path
     return None
@@ -72,24 +76,41 @@ def flagged(quotes):
     return ", ".join(f'"{q}"' for q in quotes) or "sentence shape and rhythm"
 
 
+def edited_paths(event):
+    tool_input = event.get("tool_input", {})
+    paths = [tool_input.get("file_path")]
+    patch = tool_input.get("command")
+    if event.get("tool_name") == "apply_patch" and isinstance(patch, str):
+        for line in patch.splitlines():
+            for header in ("*** Add File: ", "*** Update File: ", "*** Move to: "):
+                if line.startswith(header):
+                    paths.append(line[len(header):].strip())
+    cwd = Path(event.get("cwd") or ROOT)
+    return [cwd / p for p in dict.fromkeys(paths) if p]
+
+
 def after_edit(event):
-    path = Path(event.get("tool_input", {}).get("file_path", ""))
-    if path.suffix.lower() not in PROSE_SUFFIXES or SKIP_PARTS & set(path.parts):
+    notes = []
+    for path in edited_paths(event):
+        if path.suffix.lower() not in PROSE_SUFFIXES or SKIP_PARTS & set(path.parts):
+            continue
+        result = score(path.read_text(encoding="utf-8"))
+        if result is None or result[0] < GATE:
+            continue
+        if seen(f"{event.get('session_id')}:{path}"):
+            continue
+        value, quotes = result
+        notes.append(f"{path.name} scores {value:.0f}/100 (flagged: {flagged(quotes)})")
+    if not notes:
         return None
-    result = score(path.read_text(encoding="utf-8"))
-    if result is None or result[0] < GATE:
-        return None
-    if seen(f"{event.get('session_id')}:{path}"):
-        return None
-    value, quotes = result
     return {
         "hookSpecificOutput": {
             "hookEventName": "PostToolUse",
             "additionalContext": (
-                f"zero-slop: {path.name} scores {value:.0f}/100 (gate {GATE:.0f}). "
-                f"Flagged: {flagged(quotes)}. Revise the prose you wrote in this file "
-                "following the zero-slop skill: keep facts, code, links, frontmatter and "
-                "voice; leave unrelated passages and deliberate wording alone."
+                f"zero-slop (gate {GATE:.0f}): {'; '.join(notes)}. Revise the prose you "
+                "wrote in these files following the zero-slop skill: keep facts, code, "
+                "links, frontmatter and voice; leave unrelated passages and deliberate "
+                "wording alone."
             ),
         }
     }
