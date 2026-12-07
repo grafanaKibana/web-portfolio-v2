@@ -60,3 +60,4 @@ next-env.d.ts
 /public/projects/web-portfolio-v2/gallery.html
 /public/projects/web-portfolio-v2/manifest.json
 __pycache__/
+.claude/launch.json
