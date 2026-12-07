@@ -41,7 +41,7 @@ def score(text):
     if script is None or not text.strip():
         return None
     proc = subprocess.run(
-        [sys.executable, "-I", str(script), "--json"],
+        [sys.executable, "-I", "-B", str(script), "--json"],
         input=text,
         capture_output=True,
         text=True,
