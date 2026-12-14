@@ -2,49 +2,52 @@ profile:
   name: "Nikita Reshetnik"
   headline: "I make things. Some talk back."
   summary:
-    - "I’m an AI engineer with 5 years of experience building enterprise software, grounded in C#/.NET and backend engineering."
+    - "I’m a Senior AI Engineer with 5 years in enterprise software, including 1.5 years building production LLM features. I work mainly in C# and .NET, with Python and TypeScript for AI tooling and retrieval systems."
   careerChapters:
     - id: ai
       title: "AI Engineering"
-      summary: "I build AI services and evaluation pipelines, and help fellow engineers put AI tools to use."
+      summary: "I build systems that extract data from text, find relevant records and check billing rules. I use automated evaluations to catch regressions before release."
     - id: software
       title: "Software Engineering"
-      summary: "I build features across .NET services, plugins, and desktop applications, with a focus on SQL performance, code quality, and release support."
+      summary: "I’ve built .NET services, plugins and desktop features for timekeeping and billing, from SQL queries to the interfaces people use every day."
   experience:
     - organization: "ELEKS"
       logo: /companies/eleks.svg
-      role: "AI Engineer"
+      role: "Senior AI Engineer"
       chapter: ai
       start: 2024-11
       end: 2026-03
-      summary: "Led cross-functional delivery of LLM-powered services, with responsibility for AI evaluation, observability, and engineering workflows. Supported hiring, onboarding, and practical adoption of AI development tools."
+      summary: "Led a six-person AI team building features for a timekeeping and billing platform used by 225,000+ professionals at law, accounting and consulting firms."
       highlights:
-        - "Pioneered AI adoption in a mature enterprise product by designing dedicated .NET AI services from proof of concept to production. Delivered LLM-powered extraction, classification, rewriting, entity matching, conversational AI, and similarity-based retrieval for a platform serving hundreds of thousands of corporate users."
-        - "Built production LLM evaluation from the ground up using hundreds of reviewed cases, a golden dataset, human-calibrated LLM judges, and prompt and model regression testing in Azure DevOps, improving key evaluation metrics by approximately 5-20% across workflows."
-        - "Reduced inference costs by approximately 75% and latency by approximately 20% through model right-sizing, workload-based routing, and caching, with regression evaluations protecting output quality."
-        - "Provided technical and project coordination for a cross-functional team, guided AI architecture decisions, interviewed engineering candidates, and mentored QA specialists on testing non-deterministic AI functionality."
-        - "Modernized CI/CD pipelines, automated development and QA workflows, and built Grafana dashboards for AI infrastructure and database upgrades."
-        - "Led hands-on AI-driven development sessions for the project team and developers across the company, sharing practical GitHub Copilot and Cursor workflows."
+        - "Took the first of two ASP.NET Core services from prototype to production on Azure Kubernetes Service in six months. It handled 50,000+ requests a day."
+        - "Shipped six Azure OpenAI features, including extraction from free text, classification, rewriting with personal data removal and entity matching. Led the migration from Semantic Kernel to Microsoft Agent Framework."
+        - "Built a billing code recommender over a million records using Azure OpenAI embeddings, Kafka and OpenSearch. The correct code ranked first for about 85% of entries and in the top three for 95%."
+        - "Built a service that caught 98% of client billing rule violations before submission. One agent proposed corrections and another checked them so users could apply fixes in one click."
+        - "Gated prompt and model changes in Azure DevOps with 2,400+ evaluation cases across six features. Used F1, Hit@5, MRR and an LLM judge calibrated against human reviews."
+        - "Cut inference cost per request by over 70% on features moved to cheaper models. Shortened prompts, cached results and batched requests, checking quality with regression tests."
+        - "Built an MCP server with 10+ tools that agents from two internal teams used to manage time entries and look up reference data."
+        - "Co-designed a Python chatbot pilot with LangChain and LangGraph and built the APIs it called."
+        - "Mentored QA specialists on testing variable model outputs and ran hands-on GitHub Copilot and Cursor sessions for 50+ engineers."
     - organization: "ELEKS"
       logo: /companies/eleks.svg
       role: "Software Engineer"
       chapter: software
-      start: 2023-12
+      start: 2022-10
       end: 2024-11
-      summary: "Delivered .NET features across microservices, a monolith, plugins, and a desktop client, with responsibilities spanning SQL performance, code quality, Agile coordination, and release support."
+      summary: "Built C# and .NET features across roughly ten REST microservices, a monolith, plugins and a desktop client."
       highlights:
-        - "Delivered end-to-end features and bug fixes across RESTful microservices, a monolithic application, plugin packages, and the desktop client."
+        - "Implemented changes across service APIs and client applications, tracing and fixing bugs across component boundaries."
         - "Developed and optimized complex SQL queries for data retrieval, manipulation, and reporting. Collaborated with database engineers to refine query execution plans and improve database performance."
         - "Reviewed code, promoted sound design and best practices, and proactively suggested legacy code refactors to improve maintainability and align with modern .NET standards."
         - "Participated in Agile planning, daily stand-ups, and retrospectives, and led these activities on a rotating basis."
-        - "Worked with QA and DevOps on releases, resolving deployment issues and supporting smooth rollouts."
+        - "Resolved deployment issues with QA and DevOps during quarterly releases."
     - organization: "ELEKS"
       logo: /companies/eleks.svg
       role: "Junior Software Engineer"
       chapter: software
       start: 2022-05
-      end: 2023-12
-      summary: "Developed and integrated features across backend services and plugins, resolved client support issues, and contributed through code reviews, pair programming, and shared technical documentation."
+      end: 2022-10
+      summary: "Built backend and plugin features, investigated client issues and documented the tools developers used to reproduce them."
       highlights:
         - "Delivered features and bug fixes across RESTful microservices, a monolithic application, and plugin packages, integrating changes across system components."
         - "Reviewed peers’ pull requests and paired on complex tasks."
@@ -56,7 +59,7 @@ profile:
       chapter: software
       start: 2021-12
       end: 2022-05
-      summary: "Contributed supervised REST API changes and fixes while learning .NET practices, project architecture, and the time-management and legal domain. Maintained onboarding documentation and developed stakeholder communication skills."
+      summary: "Worked with senior engineers on REST APIs and bug fixes while learning how legal teams track and bill their time."
       highlights:
         - "Delivered basic REST API changes and bug fixes under supervision, integrating them with other team components."
         - "Collaborated with senior developers to adopt modern .NET practices and understand project architecture."
@@ -68,7 +71,7 @@ profile:
       chapter: software
       start: 2021-09
       end: 2021-11
-      summary: "Practiced ASP.NET REST API development through the AutoHubAPI project and presented the application and progress to company management, leading to employment."
+      summary: "Built AutoHubAPI to learn ASP.NET Web API and earned a full-time offer after presenting it to ELEKS management."
       highlights:
         - "Built AutoHubAPI, an ASP.NET Web API pet project, to learn and practice REST API development in a monolithic, multi-layer architecture."
         - "Presented the application and my progress to company management, which led to employment."
@@ -78,7 +81,7 @@ profile:
       chapter: software
       start: 2021-03
       end: 2021-04
-      summary: "Collaborated with fellow interns on a full-stack car rental application, contributing to Figma-based interface implementation and backend unit and integration testing."
+      summary: "Built a car rental application with fellow interns, implementing the interface from Figma designs and testing the backend."
       highlights:
         - "Developed a full-stack car rental application with a team of interns."
         - "Designed the front end using Figma mockups and implemented a responsive, user-friendly interface."
@@ -132,7 +135,7 @@ profile:
       quote: "It is a great pleasure working with Nikita. Nikita is result-oriented, a fast learner, and often completes tasks much faster than expected. Nikita is also great at team communication and collaboration. Highly recommend Nikita."
 
 home:
-  metadataDescription: "Nikita Reshetnik, AI Engineer with 5 years of experience building enterprise software, .NET applications, and production AI systems."
+  metadataDescription: "Nikita Reshetnik, Senior AI Engineer with 5 years in enterprise software. Explore my work on LLM evaluation, AI agents, semantic search and .NET services."
   mobileNavigation:
     scrollThreshold: 260
   hero:
@@ -140,7 +143,7 @@ home:
     title: "Hi, I’m Nikita Reshetnik."
     lead: "I make things. Some talk back."
     descriptors:
-      - { article: "an", label: "AI Engineer" }
+      - { article: "a", label: "Senior AI Engineer" }
       - { article: "a", label: "Software Developer" }
       - { article: "a", label: "UI Design Enthusiast" }
       - { article: "an", label: "Open Source Contributor" }
