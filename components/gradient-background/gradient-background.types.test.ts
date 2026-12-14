@@ -4,30 +4,33 @@ import type {
   GradientBackgroundProps,
 } from "./gradient-background.types";
 
-const validFlow: GradientBackgroundProps = {
-  variant: "flow",
-  options: { scale: 50, speed: 30 },
-};
-const validMist: GradientBackgroundOptions["mist"] = {
-  fogDensity: 45,
-  skyShare: 0.4,
-};
-
-const invalidFlow: GradientBackgroundProps = {
-  variant: "flow",
-  // @ts-expect-error Flow does not accept Mist controls.
-  options: { fogDensity: 45 },
-};
-
-const invalidMist: GradientBackgroundProps = {
-  variant: "mist",
-  // @ts-expect-error Mist does not accept Flow controls.
-  options: { swirl: 10 },
-};
+/**
+ * Checks the variant and options of a fixture at compile time.
+ * @param _props - The fixture to type-check.
+ */
+function acceptGradientProps(_props: GradientBackgroundProps): void {
+  // The fixture requires no runtime behavior.
+}
 
 test("public types preserve variant-option correlation", () => {
-  void validFlow;
-  void validMist;
-  void invalidFlow;
-  void invalidMist;
+  acceptGradientProps({
+    variant: "flow",
+    options: { scale: 50, speed: 30 },
+  });
+  acceptGradientProps({
+    variant: "mist",
+    options: { fogDensity: 45, skyShare: 0.4 } satisfies GradientBackgroundOptions["mist"],
+  });
+
+  acceptGradientProps({
+    variant: "flow",
+    // @ts-expect-error Flow does not accept Mist controls.
+    options: { fogDensity: 45 },
+  });
+
+  acceptGradientProps({
+    variant: "mist",
+    // @ts-expect-error Mist does not accept Flow controls.
+    options: { swirl: 10 },
+  });
 });
