@@ -1,0 +1,12 @@
+{
+  "$schema": "https://github.com/dyoshikawa/rulesync/releases/latest/download/config-schema.json",
+  "targets": ["claudecode", "codexcli"],
+  "features": ["skills", "hooks"],
+  "sources": [
+    {
+      "source": "manavmishra/ZeroSlop",
+      "skills": ["zero-slop"],
+      "path": "skills"
+    }
+  ]
+}
